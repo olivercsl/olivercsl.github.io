@@ -173,6 +173,12 @@ export const categories: { name: string; tools: ToolEntry[] }[] = [
         desc: 'Links, Wi-Fi, contacts, email, phone and SMS as a QR code, with colours, a logo, a transparent background and a scan check. No tracking redirect.',
         tags: ['QR code', 'Wi-Fi', 'Logo'],
       },
+      {
+        href: '/tools/online-whiteboard/',
+        name: 'Online Whiteboard',
+        desc: 'Draw, write and mark up pictures with paint-style tools, then download a PNG or JPG. No login, and your drawing is never uploaded or stored.',
+        tags: ['Drawing', 'Whiteboard', 'Paint'],
+      },
     ],
   },
 ];
@@ -223,7 +229,8 @@ const RELATED: Record<string, string[]> = {
   '/tools/uuid-generator/': ['/tools/password-generator/', '/tools/epoch-converter/', '/tools/qr-code-generator/'],
   // A Wi-Fi QR code needs a password; a password often ends up in one.
   '/tools/password-generator/': ['/tools/qr-code-generator/', '/tools/uuid-generator/'],
-  '/tools/qr-code-generator/': ['/tools/password-generator/', '/tools/uuid-generator/'],
+  '/tools/online-whiteboard/': ['/tools/qr-code-generator/', '/tools/time-zone-converter/', '/tools/password-generator/'],
+  '/tools/qr-code-generator/': ['/tools/password-generator/', '/tools/uuid-generator/', '/tools/online-whiteboard/'],
 };
 
 export function relatedFor(href: string): ToolEntry[] {

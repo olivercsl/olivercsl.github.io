@@ -1,0 +1,278 @@
+---
+/**
+ * ============================================================================
+ *  DO NOT ADD ANALYTICS, ADS, OR THIRD-PARTY SCRIPTS TO THIS PAGE.
+ * ============================================================================
+ *  No ads, no trackers, works offline. This page also promises that drawings and pictures are never uploaded or
+ *  stored, not even in the browser. No autosave, no localStorage, no cloud.
+ *  scripts/whiteboard-e2e.mjs fails if any of that stops being true.
+ * ============================================================================
+ */
+import Layout from '../../layouts/Layout.astro';
+import { Navbar } from '../../components/Navbar';
+import RelatedTools from '../../components/RelatedTools.astro';
+import { Whiteboard } from '../../components/tools/whiteboard/Whiteboard';
+import { TOOLS } from '../../lib/whiteboard/shortcuts';
+import { MAX_SIDE, MAX_AREA } from '../../lib/whiteboard/size';
+
+// File type facts, from MDN:
+// - PNG "uses lossless compression ... as well as featuring full alpha transparency support".
+// - JPEG: "applying lossy compression to content requiring sharpness, like
+//   diagrams or charts, can produce unsatisfactory results", and "It's
+//   particularly useful for photographs".
+// - "Lossy WebP images are on average 25-35% smaller than JPEG images of
+//   visually similar compression levels."
+//   https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Image_types
+// - toBlob: "The default type is image/png; that type is also used if the given type isn't supported."
+//   https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob
+// - "The beforeunload event is not reliably fired, especially on mobile platforms."
+//   https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event
+const megapixels = Math.round(MAX_AREA / 1_000_000);
+
+const keys: { does: string; keys: string }[] = [
+  { does: 'Undo, redo', keys: 'Ctrl+Z, Ctrl+Y' },
+  { does: 'Download', keys: 'Ctrl+S' },
+  { does: 'Select everything', keys: 'Ctrl+A' },
+  { does: 'Copy, cut, paste', keys: 'Ctrl+C, Ctrl+X, Ctrl+V' },
+  { does: 'Delete the selection', keys: 'Delete' },
+  { does: 'Set it down, put it back', keys: 'Enter, Esc' },
+  { does: 'Smaller or bigger brush', keys: '[ and ]' },
+  { does: 'Zoom out, zoom in, fit', keys: '-, + and 0' },
+  { does: 'Move around', keys: 'hold Space and drag' },
+];
+
+const faqs = [
+  {
+    q: 'Is my drawing uploaded or saved anywhere?',
+    a: 'No. The drawing exists only in this browser tab. There is no upload, no account and no cloud storage, and the page does not save anything in your browser either. The only copy is the one you download. The same goes for pictures you open: they are read on your own device and never sent.',
+  },
+  {
+    q: 'What happens if I close the tab?',
+    a: 'The drawing is gone, because it is not stored. If you have drawn something since your last download, the browser asks before it lets the page close. Phones do not always ask, so download before you switch away.',
+  },
+  {
+    q: 'Do I need to log in or install anything?',
+    a: 'No. Open the page and draw. There is no sign-up, no trial and no watermark on what you download. Once the page has loaded it keeps working without a connection.',
+  },
+  {
+    q: 'How do I draw on a picture or a screenshot?',
+    a: 'Copy the screenshot and press Ctrl+V on this page (Command+V on a Mac), or press Open image, or drop the file on the board. On an empty board the picture becomes the board, at its own size. On a board with a drawing, it arrives as a piece you can move and resize first.',
+  },
+  {
+    q: 'How do I hide a password or a name in a screenshot?',
+    a: 'Cover it with a solid rectangle: pick the same colour for colour 1 and colour 2, choose Rectangle and tick Fill with colour 2. The downloaded picture is flat, so nothing is left underneath. Do not use the highlighter for this, because you can see through it.',
+  },
+  {
+    q: 'Which file type should I download?',
+    a: 'PNG for drawings, diagrams and screenshots: it keeps every line sharp. JPG for photos, where the files are smaller. WebP is smaller still. To put a drawing on a coloured page or slide, choose PNG, clear background.',
+  },
+  {
+    q: 'Does it work on a phone or a tablet?',
+    a: 'Yes. Draw with a finger or a pen, and use two fingers to zoom and move around. The board opens tall on a phone and wide on a computer.',
+  },
+  {
+    q: 'How big can a picture be?',
+    a: `Up to ${MAX_SIDE} pixels on each side and ${megapixels} million pixels in total. A bigger picture is made smaller when you open it, and the page tells you. Board size changes the board at any time without losing what is on it, unless you make it smaller.`,
+  },
+  {
+    q: 'Can other people draw on my board?',
+    a: 'No. A shared board has to go through a server, and this one never leaves your browser. To show it to someone, download or copy the picture and send that.',
+  },
+  {
+    q: 'Is this Microsoft Paint?',
+    a: 'No, and it has nothing to do with Microsoft. It has the same kind of tools, such as brushes, shapes, fill, text, a colour picker and selections, and it runs in the browser, so it works on Windows, Mac, Linux, Chromebooks and phones.',
+  },
+];
+
+const pageUrl = 'https://cloudzeta.solutions/tools/online-whiteboard/';
+
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'FAQPage',
+      '@id': `${pageUrl}#faq`,
+      mainEntity: faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#app`,
+      name: 'Cloudzeta Online Whiteboard',
+      url: pageUrl,
+      applicationCategory: 'DesignApplication',
+      operatingSystem: 'Any modern web browser',
+      description:
+        'Free online whiteboard with paint-style tools. Draw, write, add shapes and arrows, mark up a picture or screenshot, and download it as PNG, JPG or WebP. No login, no ads, and drawings are never uploaded or stored.',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      featureList: [
+        'Pen, highlighter, eraser, fill and colour picker',
+        'Lines, arrows, rectangles, ellipses and triangles, outlined or filled',
+        'Text in three typefaces',
+        'Select, move, resize, copy, crop and delete',
+        'Open, paste or drop a picture and draw on it',
+        'Download as PNG, PNG with a clear background, JPG or WebP',
+        'Works with a mouse, a pen or a finger',
+        'Drawings are never uploaded or stored. Works offline once loaded',
+      ],
+      publisher: { '@type': 'Organization', name: 'Cloudzeta Solutions', url: 'https://cloudzeta.solutions' },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://cloudzeta.solutions/' },
+        { '@type': 'ListItem', position: 2, name: 'Tools', item: 'https://cloudzeta.solutions/tools/' },
+        { '@type': 'ListItem', position: 3, name: 'Online Whiteboard', item: pageUrl },
+      ],
+    },
+  ],
+};
+---
+
+<Layout
+  title="Online Whiteboard and Paint | Draw and Download, No Login"
+  description="Free online whiteboard with paint tools. Draw, write, mark up a picture and download it as PNG or JPG. No login, no ads, and drawings are never uploaded."
+>
+  <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
+
+  <Navbar minimal client:load />
+
+  <main>
+    <section class="pt-20 pb-12 md:pt-24 md:pb-16 px-4 sm:px-6 bg-[radial-gradient(78%_120%_at_50%_-8%,#eef5ff_0%,#ffffff_58%)]">
+      <div class="max-w-5xl mx-auto text-center mb-5">
+        <h1 class="text-3xl sm:text-4xl font-semibold tracking-tight text-tx-primary leading-[1.08]">
+          Online Whiteboard
+        </h1>
+      </div>
+
+      <div class="max-w-6xl mx-auto">
+        <Whiteboard client:load />
+        <p class="text-base text-tx-secondary text-center text-balance mt-6">
+          Draw, write or mark up a picture, then download it. Your drawing is never uploaded or stored.
+        </p>
+      </div>
+    </section>
+
+    <section class="py-16 px-6 border-t border-glass-border">
+      <div class="max-w-3xl mx-auto space-y-10">
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">What you can do with it</h2>
+          <ul class="space-y-2 text-tx-secondary leading-relaxed list-disc pl-5">
+            <li><span class="font-semibold text-tx-primary">Draw</span> with a pen or a highlighter in any colour and size, and rub out with the eraser.</li>
+            <li><span class="font-semibold text-tx-primary">Add shapes:</span> lines, arrows, rectangles, ellipses and triangles. Hold Shift for straight lines, squares and circles.</li>
+            <li><span class="font-semibold text-tx-primary">Write</span> in three typefaces, at any size.</li>
+            <li><span class="font-semibold text-tx-primary">Fill</span> an area with one click, or pick up a colour that is already on the board.</li>
+            <li><span class="font-semibold text-tx-primary">Select</span> part of the drawing to move, resize, copy, crop or delete it.</li>
+            <li><span class="font-semibold text-tx-primary">Undo and redo</span> every step.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Draw on a screenshot or a photo</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Useful for a bug report, a set of instructions, or showing someone where to click:
+          </p>
+          <ol class="space-y-2 text-tx-secondary leading-relaxed list-decimal pl-5 mb-3">
+            <li>Copy the screenshot, then press Ctrl+V on this page (Command+V on a Mac). You can also press Open image, or drop a file on the board.</li>
+            <li>Add arrows, boxes, text or highlighting.</li>
+            <li>Cover anything private with a filled rectangle.</li>
+            <li>Press Download, or Copy to paste it straight into a message.</li>
+          </ol>
+          <p class="text-tx-secondary leading-relaxed">
+            The picture is read on your own device. It is never sent anywhere, which matters when a
+            screenshot shows customer details, internal addresses or keys.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">PNG, JPG or WebP?</h2>
+          <ul class="space-y-2 text-tx-secondary leading-relaxed list-disc pl-5">
+            <li>
+              <span class="font-semibold text-tx-primary">PNG</span> loses nothing when it is saved and can have a clear
+              background. The best choice for drawings, diagrams and screenshots.
+            </li>
+            <li>
+              <span class="font-semibold text-tx-primary">JPG</span> throws some detail away to make the file smaller. That
+              suits photos, but makes sharp lines and text look smudged.
+            </li>
+            <li>
+              <span class="font-semibold text-tx-primary">WebP</span> files are usually smaller than JPG at the same quality.
+              If your browser can't write WebP, you get a PNG, and the page says so.
+            </li>
+          </ul>
+          <p class="text-tx-secondary leading-relaxed mt-3">
+            Source:
+            <a href="https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Image_types" class="text-tx-primary underline hover:text-accent" rel="noopener">MDN's guide to image file types</a>.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Keyboard shortcuts</h2>
+          <p class="text-tx-secondary leading-relaxed mb-4">
+            They work once you have clicked on the board. On a Mac, use Command where it says Ctrl.
+          </p>
+          <div class="grid sm:grid-cols-2 gap-x-8">
+            <table class="w-full text-sm">
+              <caption class="sr-only">Keys that pick a tool</caption>
+              <tbody class="divide-y divide-gray-100">
+                {TOOLS.map((t) => (
+                  <tr>
+                    <th scope="row" class="py-1.5 text-left font-normal text-tx-primary">{t.label}</th>
+                    <td class="py-1.5 text-right font-mono text-tx-primary">{t.key.toUpperCase()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table class="w-full text-sm">
+              <caption class="sr-only">Keys that do something</caption>
+              <tbody class="divide-y divide-gray-100">
+                {keys.map((k) => (
+                  <tr>
+                    <th scope="row" class="py-1.5 text-left font-normal text-tx-primary">{k.does}</th>
+                    <td class="py-1.5 text-right font-mono text-tx-primary">{k.keys}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="py-24 px-6 bg-surface border-t border-glass-border">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-12 text-center">Online whiteboard FAQs</h2>
+        <div class="space-y-3">
+          {
+            faqs.map((faq) => (
+              <details class="group bg-white border border-glass-border rounded-2xl overflow-hidden shadow-sm">
+                <summary class="flex items-center justify-between gap-4 cursor-pointer p-6 font-semibold text-tx-primary list-none hover:text-accent transition-colors">
+                  {faq.q}
+                  <svg class="w-5 h-5 shrink-0 text-tx-secondary transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                </summary>
+                <p class="px-6 pb-6 text-tx-secondary leading-relaxed">{faq.a}</p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <RelatedTools current="/tools/online-whiteboard/" />
+
+    <footer class="py-12 px-6 border-t border-glass-border">
+      <p class="max-w-3xl mx-auto text-center text-sm text-tx-secondary leading-relaxed">
+        A free tool from <a href="/" class="text-tx-primary hover:text-accent font-medium">Cloudzeta
+        Solutions</a>. No ads, no account, and your drawing stays with you.
+        <br class="hidden sm:block" />
+        See all <a href="/tools/" class="text-tx-primary hover:text-accent font-medium">free tools</a>.
+      </p>
+    </footer>
+  </main>
+</Layout>
