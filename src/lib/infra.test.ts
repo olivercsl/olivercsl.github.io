@@ -3,7 +3,7 @@ import { toBytes, toBitsPerSecond, transferSeconds, formatSeconds, sizeBreakdown
 import { parseNumbers, percentile, latencyStats, littlesLaw, rateBreakdown } from './capacity';
 import { cutoverPlan, formatTtl } from './dnsttl';
 import { containerOomScores, oomScoreAdj, qosClass, qosFindings } from './k8sqos';
-import { PORTS, searchPorts } from './ports';
+import { PORTS, searchPorts, portlessNote } from './ports';
 
 describe('bandwidth', () => {
   it('converts sizes, decimal and binary', () => {
@@ -177,6 +177,21 @@ describe('kubernetes qos', () => {
 });
 
 describe('ports', () => {
+  it('stays sorted by port number', () => {
+    const ports = PORTS.map((p) => p.port);
+    expect(ports).toEqual([...ports].sort((a, b) => a - b));
+  });
+
+  it('explains that ping has no port instead of reporting no match', () => {
+    // Without this, 'ping' only matched the "log shipping" notes.
+    expect(searchPorts('ping')).toEqual([]);
+    expect(searchPorts('shipping').length).toBeGreaterThan(0);
+    expect(portlessNote('ping')).toContain('no port numbers');
+    expect(portlessNote(' ICMP ')).toContain('no port numbers');
+    expect(portlessNote('redis')).toBeNull();
+    expect(portlessNote('pingfederate')).toBeNull();
+  });
+
   it('has unique port+proto entries', () => {
     const seen = new Set(PORTS.map((p) => `${p.port}/${p.proto}`));
     expect(seen.size).toBe(PORTS.length);

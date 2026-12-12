@@ -113,7 +113,7 @@ const schema = {
       </div>
     </section>
 
-    <!--
+    {/*
       Added 11 Nov 2026. Google crawled this page and declined to index it: the
       only crawlable copy was the table and five FAQ answers. These sections
       answer what people search for around ports (autocomplete: "ephemeral port
@@ -124,8 +124,7 @@ const schema = {
       929851 (Windows dynamic range 49152 to 65535); macOS sysctl
       net.inet.ip.portrange.first/last, read on macOS 27; FreeBSD
       sys/netinet/in_pcb.c (ipport_firstauto = IPPORT_EPHEMERALFIRST, 10000 to
-      65535; 49152 is only the IP_PORTRANGE_HIGH range).
-    -->
+      65535; 49152 is only the IP_PORTRANGE_HIGH range). */}
     <section class="py-16 px-6 border-t border-glass-border">
       <div class="max-w-3xl mx-auto space-y-10">
         <div>
@@ -217,6 +216,58 @@ const schema = {
             address space as well, the
             <a href="/tools/subnet-calculator/" class="text-accent hover:underline">subnet calculator</a>
             splits a CIDR block into subnets.
+          </p>
+        </div>
+
+        {/*
+          "ephemeral ports aws" and "ephemeral ports nacl" are autocomplete
+          searches (13 Dec 2026). Every range and the 1024-65535 advice is from
+          https://docs.aws.amazon.com/vpc/latest/userguide/custom-network-acl.html
+          (section "Ephemeral ports", read 13 Dec 2026). */}
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Ephemeral ports in AWS network ACLs
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Network ACLs in a VPC are stateless, so replies need their own rule. Which ports that
+            rule has to cover depends on what opened the connection, and AWS services use a wider
+            range than most operating systems:
+          </p>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class="py-2 pr-4 font-semibold">Connection opened by</th>
+                  <th class="py-2 font-semibold">Ephemeral range</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">Elastic Load Balancing</td>
+                  <td class="py-2 font-mono whitespace-nowrap">1024 to 65535</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">NAT gateway</td>
+                  <td class="py-2 font-mono whitespace-nowrap">1024 to 65535</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">AWS Lambda</td>
+                  <td class="py-2 font-mono whitespace-nowrap">1024 to 65535</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-4">Windows Server 2008 and later</td>
+                  <td class="py-2 font-mono whitespace-nowrap">49152 to 65535</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed">
+            For a public web server that means allowing inbound 443 and outbound 1024 to 65535,
+            since its clients run every kind of system. For an instance that makes requests of its
+            own, allow inbound traffic to the range its operating system uses. AWS suggests placing
+            deny rules for any ports you want closed inside that range ahead of the wide allow rule,
+            because rules are evaluated in number order. Security groups are stateful and need none
+            of this.
           </p>
         </div>
 

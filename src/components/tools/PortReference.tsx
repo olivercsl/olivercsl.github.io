@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { searchPorts, PORTS } from '../../lib/ports';
+import { searchPorts, portlessNote, PORTS } from '../../lib/ports';
 
 export const PortReference = () => {
   const [query, setQuery] = useState('');
@@ -59,7 +59,8 @@ export const PortReference = () => {
           </table>
         ) : (
           <p className="p-6 text-sm text-tx-secondary">
-            No match. Try a port number, a service name like postgres, or a protocol.
+            {portlessNote(query) ??
+              'No match. Try a port number, a service name like postgres, or a protocol.'}
           </p>
         )}
       </div>
