@@ -14,8 +14,8 @@ export function parseNumbers(input: string): number[] {
 }
 
 /**
- * Percentile by linear interpolation between closest ranks (the common
- * definition used by numpy and most monitoring systems). p in [0, 100].
+ * Percentile by linear interpolation between closest ranks: numpy's default
+ * method and Excel's PERCENTILE.INC. p in [0, 100].
  */
 export function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return NaN;
@@ -26,6 +26,22 @@ export function percentile(sorted: number[], p: number): number {
   if (lo === hi) return sorted[lo]!;
   return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
 }
+
+/**
+ * Nearest-rank percentile: the smallest sample with at least p% of the samples
+ * at or below it. Always returns a value that was actually measured.
+ */
+export function nearestRank(sorted: number[], p: number): number {
+  if (sorted.length === 0) return NaN;
+  // Multiply before dividing: 0.95 * 20 is 19 in decimal but not in binary.
+  const rank = Math.ceil((p * sorted.length) / 100);
+  return sorted[Math.max(0, rank - 1)]!;
+}
+
+/** The samples the calculator offers as a demo, also worked through on its page. */
+export const SAMPLE_LATENCIES = [
+  120, 95, 110, 105, 98, 102, 130, 99, 101, 97, 640, 108, 96, 100, 103, 94, 115, 99, 880, 106,
+];
 
 export interface LatencyStats {
   count: number;

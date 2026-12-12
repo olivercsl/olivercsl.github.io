@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { toBytes, toBitsPerSecond, transferSeconds, formatSeconds, sizeBreakdown } from './bandwidth';
-import { parseNumbers, percentile, latencyStats, littlesLaw, rateBreakdown } from './capacity';
+import { parseNumbers, percentile, nearestRank, SAMPLE_LATENCIES, latencyStats, littlesLaw, rateBreakdown } from './capacity';
 import { cutoverPlan, formatTtl } from './dnsttl';
 import { containerOomScores, oomScoreAdj, qosClass, qosFindings } from './k8sqos';
 import { PORTS, searchPorts, portlessNote } from './ports';
-import { transferSeconds, formatSeconds } from './bandwidth';
 
 describe('bandwidth', () => {
   it('converts sizes, decimal and binary', () => {
@@ -178,6 +177,25 @@ describe('kubernetes qos', () => {
 });
 
 describe('worked examples printed on the tool pages', () => {
+  const sorted = [...SAMPLE_LATENCIES].sort((a, b) => a - b);
+
+  it('matches the PERCENTILE.INC example in the Microsoft documentation', () => {
+    expect(percentile([1, 2, 3, 4], 30)).toBeCloseTo(1.9, 10);
+  });
+
+  // Interpolated values checked with numpy's definition in Python:
+  // statistics.quantiles(data, n=100, method='inclusive').
+  it('interpolates and takes the nearest rank of the sample data', () => {
+    expect([50, 90, 95, 99].map((p) => percentile(sorted, p).toFixed(1))).toEqual(['102.5', '181.0', '652.0', '834.4']);
+    expect([50, 90, 95, 99].map((p) => nearestRank(sorted, p))).toEqual([102, 130, 640, 880]);
+  });
+
+  it('keeps nearest rank inside the data at the ends', () => {
+    expect(nearestRank([10, 20, 30], 0)).toBe(10);
+    expect(nearestRank([10, 20, 30], 100)).toBe(30);
+    expect(nearestRank([], 50)).toBeNaN();
+  });
+
   it('times 1 TB over 1 Gbps', () => {
     expect(transferSeconds(1e12, 1e9)).toBe(8000);
     expect(formatSeconds(transferSeconds(1e12, 1e9))).toBe('2h 13m');

@@ -11,6 +11,9 @@ import Layout from '../../layouts/Layout.astro';
 import { Navbar } from '../../components/Navbar';
 import RelatedTools from '../../components/RelatedTools.astro';
 import { LatencyPercentiles } from '../../components/tools/LatencyPercentiles';
+import { percentile, nearestRank, SAMPLE_LATENCIES } from '../../lib/capacity';
+
+const sample = [...SAMPLE_LATENCIES].sort((a, b) => a - b);
 
 const faqs = [
   {
@@ -28,6 +31,14 @@ const faqs = [
   {
     "q": "How is P99 calculated?",
     "a": "Sort every sample from fastest to slowest, then take the value at 99% of the way through the list. With 1,000 samples that is the 990th. When the position lands between two samples, the usual approach is linear interpolation between them, which is what this calculator does. There is no averaging involved: a percentile is always a position in the sorted data."
+  },
+  {
+    "q": "How do I calculate P99 in Excel?",
+    "a": "Use =PERCENTILE.INC(A2:A1001, 0.99) on the column of response times. For P95 use 0.95. The column does not need sorting. PERCENTILE.INC interpolates between neighbouring samples, as this calculator does, so the two give the same answer."
+  },
+  {
+    "q": "Can I average P99 values from several servers?",
+    "a": "No. The average of several P99s is not the P99 of the combined traffic, because it ignores how many requests each server handled and how the rest of them were distributed. Combine the raw samples or the histogram buckets first, then take the percentile once. In Prometheus, sum the buckets by le inside histogram_quantile."
   },
   {
     "q": "What is the difference between P90, P95 and P99?",
@@ -113,12 +124,11 @@ const schema = {
       </div>
     </section>
 
-    <!--
+    {/*
       Google matches this page to explainer questions rather than tool
       searches: "p50 latency meaning", "how is p99 calculated", "p50 vs p90".
       The calculator alone answers none of those, so the explanation is here
-      in plain HTML where a crawler can read it.
-    -->
+      in plain HTML where a crawler can read it. */}
     <section class="py-16 px-6 border-t border-glass-border">
       <div class="max-w-3xl mx-auto space-y-10">
         <div>
@@ -133,7 +143,7 @@ const schema = {
           <p class="text-tx-secondary leading-relaxed">
             The reason engineers reach for percentiles rather than the average is that averages
             conceal the people having a bad time. A service averaging 100ms could be serving every
-            request in 100ms, or serving most in 20ms and one in fifty in three seconds. Those are
+            request in 100ms, or serving most in 20ms and one in fifty in four seconds. Those are
             different services, and only one of them has angry users. The average cannot tell them
             apart; P50 next to P99 can.
           </p>
@@ -153,6 +163,94 @@ const schema = {
             the common convention. With small sample counts the difference between methods is
             visible, which is a good reason not to trust a P99 taken from a handful of requests.
           </p>
+        </div>
+
+        {/*
+          Autocomplete, 13 Dec 2026: "how to calculate p99 in excel", "how to
+          calculate p95 and p99". Sources read the same day:
+          PERCENTILE.INC interpolates when k is not a multiple of 1/(n - 1):
+            support.microsoft.com, "PERCENTILE.INC function"
+          numpy.percentile defaults to method 'linear':
+            numpy.org/doc/stable/reference/generated/numpy.percentile.html
+          Averaging quantiles, and both histogram_quantile forms:
+            prometheus.io/docs/practices/histograms/ */}
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            How to calculate P95 and P99 in Excel
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Put the response times in one column and use
+            <code class="font-mono text-sm text-tx-primary">PERCENTILE.INC</code>, with the
+            percentile written as a fraction:
+          </p>
+          <pre class="bg-surface border border-glass-border rounded-xl p-4 text-sm text-tx-primary overflow-x-auto mb-3"><code>{`=PERCENTILE.INC(A2:A1001, 0.5)     P50
+=PERCENTILE.INC(A2:A1001, 0.95)    P95
+=PERCENTILE.INC(A2:A1001, 0.99)    P99`}</code></pre>
+          <p class="text-tx-secondary leading-relaxed">
+            It interpolates between neighbouring samples the same way this calculator does, so the
+            two agree, as does <code class="font-mono text-sm text-tx-primary">numpy.percentile</code>
+            with its default settings. The column does not need to be sorted first.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Why two tools give different P99s for the same data
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Some tools use the nearest-rank method instead. It never interpolates: it returns the
+            smallest sample that at least 99% of the samples are at or below. These are the
+            calculator's {SAMPLE_LATENCIES.length} sample values, worked out both ways:
+          </p>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class="py-2 pr-4 font-semibold">Percentile</th>
+                  <th class="py-2 pr-4 font-semibold">Interpolated</th>
+                  <th class="py-2 font-semibold">Nearest rank</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                {
+                  [50, 90, 95, 99].map((p) => (
+                    <tr class="border-b border-glass-border">
+                      <td class="py-2 pr-4">P{p}</td>
+                      <td class="py-2 pr-4 font-mono">{Number(percentile(sample, p).toFixed(1))} ms</td>
+                      <td class="py-2 font-mono">{nearestRank(sample, p)} ms</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed">
+            Neither is wrong. The gap comes from having only {SAMPLE_LATENCIES.length} samples, with
+            two slow ones at the end, and it closes as the sample count grows. When you compare a
+            figure with a dashboard, check which method each side uses before looking for a fault.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Why you cannot average percentiles
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Averaging the P99 of ten servers does not give the P99 of the service. Each figure is a
+            position in its own set of requests, and the average ignores how many requests each
+            server handled and how slow the rest of them were. The same applies to averaging
+            one-minute P99s into an hourly one. Combine the raw samples, or the histogram buckets,
+            and take the percentile once at the end.
+          </p>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            In Prometheus that means summing the buckets before calling
+            <code class="font-mono text-sm text-tx-primary">histogram_quantile</code>:
+          </p>
+          <pre class="bg-surface border border-glass-border rounded-xl p-4 text-sm text-tx-primary overflow-x-auto"><code>{`# Wrong: averages percentiles that were already calculated
+avg(http_request_duration_seconds{quantile="0.95"})
+
+# Right: adds the buckets together, then takes one percentile
+histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))`}</code></pre>
         </div>
 
         <div>

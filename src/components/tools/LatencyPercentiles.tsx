@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { parseNumbers, latencyStats } from '../../lib/capacity';
+import { parseNumbers, latencyStats, SAMPLE_LATENCIES } from '../../lib/capacity';
 
 const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString('en-US') : Number(n.toPrecision(3)).toString());
 
-const SAMPLE = '120 95 110 105 98 102 130 99 101 97 640 108 96 100 103 94 115 99 880 106';
+const SAMPLE = SAMPLE_LATENCIES.join(' ');
 
 export const LatencyPercentiles = () => {
   const [input, setInput] = useState('');
@@ -84,7 +84,7 @@ export const LatencyPercentiles = () => {
             </div>
             <p className="text-xs text-tx-secondary mt-4">
               Percentiles use linear interpolation between closest ranks, the same definition as
-              numpy and most monitoring systems. Units are whatever you pasted.
+              numpy's default and Excel's PERCENTILE.INC. Units are whatever you pasted.
             </p>
           </>
         ) : (
