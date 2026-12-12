@@ -4,6 +4,7 @@ import { parseNumbers, percentile, latencyStats, littlesLaw, rateBreakdown } fro
 import { cutoverPlan, formatTtl } from './dnsttl';
 import { containerOomScores, oomScoreAdj, qosClass, qosFindings } from './k8sqos';
 import { PORTS, searchPorts, portlessNote } from './ports';
+import { transferSeconds, formatSeconds } from './bandwidth';
 
 describe('bandwidth', () => {
   it('converts sizes, decimal and binary', () => {
@@ -173,6 +174,15 @@ describe('kubernetes qos', () => {
   it('flags a missing memory limit as a risk', () => {
     const f = qosFindings([{ cpuRequest: 500, memRequest: 512 }]);
     expect(f.some((x) => x.severity === 'risk' && x.message.includes('memory limit'))).toBe(true);
+  });
+});
+
+describe('worked examples printed on the tool pages', () => {
+  it('times 1 TB over 1 Gbps', () => {
+    expect(transferSeconds(1e12, 1e9)).toBe(8000);
+    expect(formatSeconds(transferSeconds(1e12, 1e9))).toBe('2h 13m');
+    expect(formatSeconds(transferSeconds(1e12, 1e9, 90))).toBe('2h 28m');
+    expect(formatSeconds(transferSeconds(1e13, 1e8, 90))).toBe('10d 6h');
   });
 });
 

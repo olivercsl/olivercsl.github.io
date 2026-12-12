@@ -11,6 +11,23 @@ import Layout from '../../layouts/Layout.astro';
 import { Navbar } from '../../components/Navbar';
 import RelatedTools from '../../components/RelatedTools.astro';
 import { BandwidthCalculator } from '../../components/tools/BandwidthCalculator';
+import { transferSeconds, formatSeconds } from '../../lib/bandwidth';
+
+const TABLE_SIZES = [
+  { label: '100 GB', tb: 0.1 },
+  { label: '1 TB', tb: 1 },
+  { label: '10 TB', tb: 10 },
+  { label: '100 TB', tb: 100 },
+];
+const TABLE_LINKS: Record<string, number> = {
+  '100 Mbps': 1e8,
+  '500 Mbps': 5e8,
+  '1 Gbps': 1e9,
+  '2.5 Gbps': 2.5e9,
+  '10 Gbps': 1e10,
+};
+const time = (tb: number, link: string, efficiency: number) =>
+  formatSeconds(transferSeconds(tb * 1e12, TABLE_LINKS[link]!, efficiency));
 
 const faqs = [
   {
@@ -105,14 +122,56 @@ const schema = {
       </div>
     </section>
 
-    <!--
+    {/*
       Three of the queries this page is shown for ask for latency:
       "data transfer calculator with latency", "file transfer calculator
       latency", "tcp bandwidth calculator". The widget answers them now; this
-      explains them where a crawler can read it.
-    -->
+      explains them where a crawler can read it. */}
     <section class="py-16 px-6 border-t border-glass-border">
       <div class="max-w-3xl mx-auto space-y-10">
+        {/*
+          "how long to transfer 1tb over 1gbps / 10gbps / 100mbps" fills
+          autocomplete (13 Dec 2026). The cells come from the calculator's own
+          functions, at its default 90% efficiency, so they cannot drift from it. */}
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            How long it takes to transfer 1 TB
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            At 1 Gbps, 1 TB takes {time(1, '1 Gbps', 100)} at the full line rate and about
+            {time(1, '1 Gbps', 90)} at 90% efficiency, which is a fair allowance for protocol
+            overhead on a short, clean path. The same 90% figure for other sizes and speeds:
+          </p>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class="py-2 pr-4 font-semibold">Link speed</th>
+                  {TABLE_SIZES.map((s) => <th class="py-2 pr-4 font-semibold whitespace-nowrap">{s.label}</th>)}
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                {
+                  Object.keys(TABLE_LINKS).map((link) => (
+                    <tr class="border-b border-glass-border">
+                      <td class="py-2 pr-4 whitespace-nowrap">{link}</td>
+                      {TABLE_SIZES.map((s) => (
+                        <td class="py-2 pr-4 font-mono whitespace-nowrap">{time(s.tb, link, 90)}</td>
+                      ))}
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed">
+            Sizes are decimal, so 1 TB is 10<sup>12</sup> bytes. A disk that your operating system
+            reports as 1 TiB holds about 10% more and takes 10% longer. The table assumes the link
+            is the bottleneck. Slow disks, many small files and, above all, distance can each make
+            the real figure much longer, which is what the next section is about.
+          </p>
+        </div>
+
         <div>
           <h2 class="text-2xl font-semibold text-tx-primary mb-3">
             Why size divided by link speed is optimistic
