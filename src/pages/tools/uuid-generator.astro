@@ -11,6 +11,64 @@ import Layout from '../../layouts/Layout.astro';
 import { Navbar } from '../../components/Navbar';
 import RelatedTools from '../../components/RelatedTools.astro';
 import { UuidGenerator } from '../../components/tools/UuidGenerator';
+import { UuidDecoder } from '../../components/tools/UuidDecoder';
+import { decodeId } from '../../lib/iddecode';
+
+// Example dates in the table below are computed by the decoder, not typed in.
+const createdAt = (id: string) => {
+  const d = decodeId(id);
+  if (!d || 'error' in d) throw new Error(`Example ID does not decode: ${id}`);
+  return d.time?.iso ?? 'None';
+};
+
+// What each format stores: RFC 9562 sections 5.1 to 5.8, github.com/ulid/spec and
+// mongodb.com/docs/manual/reference/bson-types/. Examples: RFC 9562 Appendix A,
+// the ULID spec, and a widely used sample ObjectId.
+const idFormats = [
+  { name: 'UUID v1', holds: 'Date to 100 ns, clock sequence, node', id: 'c232ab00-9414-11ec-b3c8-9f6bdeced846' },
+  { name: 'UUID v3', holds: 'MD5 hash of a name', id: '5df41881-3aed-3515-88a7-2f4a814cf09e' },
+  { name: 'UUID v4', holds: 'Random bits', id: '919108f7-52d1-4320-9bac-f847db4148a8' },
+  { name: 'UUID v5', holds: 'SHA-1 hash of a name', id: '2ed6657d-e927-568b-95e1-2665a8aea6a2' },
+  { name: 'UUID v6', holds: 'Same as v1, reordered to sort by time', id: '1ec9414c-232a-6b00-b3c8-9f6bdeced846' },
+  { name: 'UUID v7', holds: 'Date to 1 ms, then random bits', id: '017f22e2-79b0-7cc3-98c4-dc0c0c07398f' },
+  { name: 'ULID', holds: 'Date to 1 ms, then random bits', id: '01ARZ3NDEKTSV4RRFFQ69G5FAV' },
+  { name: 'ObjectId', holds: 'Date to 1 second, random value, counter', id: '507f1f77bcf86cd799439011' },
+];
+
+// JavaScript and Python were run against the examples above on 16 Dec 2026.
+// PostgreSQL: postgresql.org/docs/18/functions-uuid.html (v1 and v7) and
+// /docs/17/ (v1 only). Cassandra: cassandra.apache.org CQL functions page.
+// mongosh: mongodb.com/docs/manual/reference/method/ObjectId.getTimestamp/
+const snippets = [
+  {
+    t: 'UUID v7 in JavaScript',
+    c: "new Date(parseInt(id.replaceAll('-', '').slice(0, 12), 16))",
+  },
+  {
+    t: 'UUID v7 and v1 in Python',
+    c: `from datetime import datetime, timezone
+from uuid import UUID
+
+# v7: the top 48 bits are Unix milliseconds
+datetime.fromtimestamp((UUID(id).int >> 80) / 1000, timezone.utc)
+
+# v1: 100 ns steps since 15 October 1582
+datetime.fromtimestamp((UUID(id).time - 0x01b21dd213814000) / 1e7, timezone.utc)`,
+  },
+  {
+    t: 'PostgreSQL',
+    c: `-- v1 from PostgreSQL 17, v1 and v7 from PostgreSQL 18
+SELECT uuid_extract_timestamp(id), uuid_extract_version(id) FROM my_table;`,
+  },
+  {
+    t: 'Cassandra timeuuid (a version 1 UUID)',
+    c: 'SELECT to_timestamp(id) FROM my_table;',
+  },
+  {
+    t: 'MongoDB ObjectId in mongosh',
+    c: "ObjectId('507f1f77bcf86cd799439011').getTimestamp()",
+  },
+];
 
 const faqs = [
   {
@@ -32,6 +90,20 @@ const faqs = [
   {
     q: 'Is a UUID guaranteed to be unique?',
     a: 'Not guaranteed, but the odds of a collision are vanishingly small. A v4 UUID has 122 random bits; you would need to generate billions per second for many years before a duplicate became likely. For virtually every application they can be treated as unique.',
+  },
+  {
+    // RFC 9562 section 4.2: version is the top 4 bits of octet 6.
+    q: 'How do I check which version a UUID is?',
+    a: 'Look at the first digit of the third group. In 017f22e2-79b0-7cc3-98c4-dc0c0c07398f that digit is 7, so it is version 7. The digit only counts when the fourth group starts with 8, 9, a or b, which marks the standard layout. Paste a value into the decoder on this page to have both checked.',
+  },
+  {
+    q: 'Can I get a timestamp from a UUID v4?',
+    a: 'No. A version 4 UUID is random apart from the fixed version and variant bits, so no creation date is stored in it. Versions 1, 6 and 7 store one. For a v4 key you need a separate created-at column.',
+  },
+  {
+    // RFC 9562 section 6.1, "Altering, Fuzzing, or Smearing"; same warning in the PostgreSQL docs.
+    q: 'Is the date inside a UUID reliable?',
+    a: 'It is what the generating software wrote, usually its clock at that moment. The clock may have been wrong, and the standard allows software to alter the value, so treat it as a strong hint and not as an audit record.',
   },
   {
     q: 'Are there ads or tracking here?',
@@ -61,12 +133,14 @@ const schema = {
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Any modern web browser',
       description:
-        'Free UUID / GUID generator. Create v4, v7, v1 and nil UUIDs in bulk, with formatting options. Runs client-side, no ads, no tracking.',
+        'Free UUID / GUID generator and decoder. Create v4, v7, v1 and nil UUIDs in bulk, or read the version and creation date from a UUID, ULID or MongoDB ObjectId. Runs client-side, no ads, no tracking.',
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       featureList: [
         'UUID versions 4, 7, 1 and nil',
         'Generate up to 100 at once',
         'Uppercase, no-hyphen and brace formatting',
+        'Decode the version, variant and timestamp of a UUID',
+        'Read the timestamp in a ULID or MongoDB ObjectId',
         'Cryptographically secure randomness',
         'Runs offline. Nothing is sent to a server',
       ],
@@ -85,8 +159,8 @@ const schema = {
 ---
 
 <Layout
-  title="UUID Generator | v4, v7, v1 & Nil GUIDs, No Ads | Cloudzeta"
-  description="Free UUID / GUID generator. Create v4, v7, v1 and nil UUIDs in bulk with formatting options. Runs entirely in your browser. No ads, no tracking, works offline."
+  title="UUID Generator & Decoder | v4, v7, v1 to Date | Cloudzeta"
+  description="Generate v4, v7, v1 and nil UUIDs in bulk, or decode a UUID, ULID or MongoDB ObjectId to its version and creation date. Runs in your browser, no ads."
 >
   <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
 
@@ -96,7 +170,7 @@ const schema = {
     <section class="pt-20 pb-12 md:pt-28 md:pb-16 px-4 sm:px-6 bg-[radial-gradient(78%_120%_at_50%_-8%,#eef5ff_0%,#ffffff_58%)]">
       <div class="max-w-5xl mx-auto text-center mb-6 md:mb-7">
         <h1 class="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-tx-primary leading-[1.08]">
-          UUID Generator
+          UUID Generator &amp; Decoder
         </h1>
       </div>
 
@@ -104,7 +178,21 @@ const schema = {
         <UuidGenerator client:load />
         <p class="text-base text-tx-secondary text-center text-balance mt-6">
           v4, v7, v1 and nil UUIDs, generated in your browser. No ads, no tracking.
+          Already have one? <a href="#decode" class="text-accent hover:underline">Decode it</a>.
         </p>
+      </div>
+    </section>
+
+    <!-- Decoder -->
+    <section id="decode" class="py-24 px-6 bg-surface border-t border-glass-border scroll-mt-16">
+      <div class="max-w-2xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-4 text-center">
+          Decode a UUID to its version and date
+        </h2>
+        <p class="text-xl text-tx-secondary text-center mb-10">
+          Versions 1, 6 and 7 carry the time they were created. So do ULIDs and MongoDB ObjectIds.
+        </p>
+        <UuidDecoder client:load />
       </div>
     </section>
 
@@ -136,11 +224,64 @@ const schema = {
       </div>
     </section>
 
+    <!-- What each format holds -->
+    <section class="py-24 px-6 border-t border-glass-border">
+      <div class="max-w-4xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-4 text-center">
+          Which IDs contain a timestamp?
+        </h2>
+        <p class="text-xl text-tx-secondary text-center mb-10 max-w-2xl mx-auto">
+          One example of each format, with the date read from it. Times are UTC.
+        </p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead>
+              <tr class="border-b border-glass-border text-tx-primary">
+                <th class="py-2 pr-4 font-semibold">Format</th>
+                <th class="py-2 pr-4 font-semibold">What it holds</th>
+                <th class="py-2 pr-4 font-semibold">Example</th>
+                <th class="py-2 font-semibold">Date inside</th>
+              </tr>
+            </thead>
+            <tbody class="text-tx-secondary">
+              {
+                idFormats.map((f) => (
+                  <tr class="border-b border-glass-border">
+                    <td class="py-2 pr-4 whitespace-nowrap">{f.name}</td>
+                    <td class="py-2 pr-4">{f.holds}</td>
+                    <td class="py-2 pr-4 font-mono text-xs whitespace-nowrap">{f.id}</td>
+                    <td class="py-2 font-mono text-xs whitespace-nowrap">{createdAt(f.id)}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mt-20 mb-10 text-center">
+          Extract the timestamp in code
+        </h2>
+        <div class="space-y-6">
+          {
+            snippets.map((s) => (
+              <div>
+                <h3 class="text-lg font-semibold text-tx-primary mb-2">{s.t}</h3>
+                <pre class="bg-surface border border-glass-border rounded-xl p-4 text-sm text-tx-primary overflow-x-auto"><code>{s.c}</code></pre>
+              </div>
+            ))
+          }
+        </div>
+        <p class="text-tx-secondary leading-relaxed mt-8">
+          To convert the resulting Unix time to other zones, use the <a href="/tools/epoch-converter/" class="text-accent hover:underline">epoch converter</a>.
+        </p>
+      </div>
+    </section>
+
     <!-- FAQ -->
     <section class="py-24 px-6 bg-surface border-t border-glass-border">
       <div class="max-w-3xl mx-auto">
         <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-12 text-center">
-          UUID generator FAQs
+          UUID FAQs
         </h2>
         <div class="space-y-3">
           {

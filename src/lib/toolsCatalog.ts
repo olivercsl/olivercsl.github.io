@@ -164,7 +164,7 @@ export const categories: { name: string; tools: ToolEntry[] }[] = [
       {
         href: '/tools/uuid-generator/',
         name: 'UUID Generator',
-        desc: 'Generate v4, v7, v1 and nil UUIDs in bulk, with formatting options and no ad wall on click.',
+        desc: 'Generate v4, v7, v1 and nil UUIDs in bulk, or decode a UUID, ULID or ObjectId to its version and date.',
         tags: ['UUID', 'GUID', 'Developer'],
       },
       {
