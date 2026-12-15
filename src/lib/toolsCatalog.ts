@@ -222,7 +222,7 @@ const RELATED: Record<string, string[]> = {
   '/tools/jde-julian-date-converter/': ['/tools/excel-serial-date-converter/', '/tools/epoch-converter/', '/tools/time-zone-converter/'],
   // The LDAP tool decodes Active Directory durations such as maxPwdAge.
   '/tools/iso-8601-duration-converter/': ['/tools/epoch-converter/', '/tools/excel-serial-date-converter/', '/tools/ldap-timestamp-converter/'],
-  '/tools/chrome-webkit-timestamp-converter/': ['/tools/epoch-converter/', '/tools/ldap-timestamp-converter/', '/tools/excel-serial-date-converter/'],
+  '/tools/chrome-webkit-timestamp-converter/': ['/tools/epoch-converter/', '/tools/ldap-timestamp-converter/', '/tools/jde-julian-date-converter/'],
   '/tools/ldap-timestamp-converter/': ['/tools/epoch-converter/', '/tools/chrome-webkit-timestamp-converter/', '/tools/excel-serial-date-converter/'],
   '/tools/epoch-converter/': ['/tools/time-zone-converter/', '/tools/excel-serial-date-converter/', '/tools/chrome-webkit-timestamp-converter/'],
   // UUID v7 and v1 embed a timestamp, so the epoch converter is a real next step.
