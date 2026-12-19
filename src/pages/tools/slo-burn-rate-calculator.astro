@@ -1,0 +1,425 @@
+---
+/**
+ * ============================================================================
+ *  DO NOT ADD ANALYTICS, ADS, OR THIRD-PARTY SCRIPTS TO THIS PAGE.
+ * ============================================================================
+ *  Same commitment as the other tools: no ads, no trackers, works offline.
+ *  Any external script makes those published claims false.
+ * ============================================================================
+ *
+ * Source for every definition, default and quoted figure on this page:
+ * Google SRE Workbook, chapter 5 "Alerting on SLOs",
+ * https://sre.google/workbook/alerting-on-slos/ (opened 20 Dec 2026):
+ *  - burn rate 1 = the whole budget spent exactly over the SLO window; Table
+ *    5-4 (1 / 2 / 10 / 1,000 = 30 days / 15 days / 3 days / 43 minutes);
+ *  - "Five percent of a 30-day error budget spend over one hour requires a
+ *    burn rate of 36";
+ *  - Table 5-8 (14.4 over 1h and 5m for 2%, 6 over 6h and 30m for 5%, 1 over
+ *    3d and 6h for 10%) and the sample rule's 3 over 24h and 2h;
+ *  - short window = 1/12 of the long window; an alert stops firing once the
+ *    short window recovers (the "reset time");
+ *  - "A 35x burn rate never alerts, but consumes all of the 30-day error
+ *    budget in 20.5 hours" (single 36x alert);
+ *  - low-traffic services: artificial traffic, combining services, or product
+ *    changes. The workbook calls one failure in ten requests "a 1,000x burn
+ *    rate" for a 99.9% SLO; 10% / 0.1% is 100, so the page prints the
+ *    computed figure instead of quoting that one.
+ * Every number in the tables is computed at build time by src/lib/sloburn.ts,
+ * whose tests pin the workbook's values.
+ */
+import Layout from '../../layouts/Layout.astro';
+import { Navbar } from '../../components/Navbar';
+import RelatedTools from '../../components/RelatedTools.astro';
+import { SloBurnRateCalculator } from '../../components/tools/SloBurnRateCalculator';
+import {
+  alertRows,
+  burnRate,
+  errorRateForBurn,
+  formatHours,
+  formatNumber,
+  hoursToExhaustion,
+  maxBurnRate,
+} from '../../lib/sloburn';
+
+const mono = 'font-mono text-sm text-tx-primary';
+
+// Burn rate to time left, for the standard 99.9% over 30 days example.
+const exhaustion = [1, 2, 3, 6, 10, 14.4, 36, 100, 1000].map((rate) => ({
+  rate: formatNumber(rate),
+  errorRate: `${formatNumber(errorRateForBurn(rate, 99.9))}%`,
+  left: formatHours(hoursToExhaustion(rate, 30)),
+}));
+
+// Thresholds by SLO window.
+const byWindow = [7, 14, 28, 30, 90].map((days) => ({
+  days,
+  thresholds: alertRows(99.9, days).map((r) => formatNumber(r.threshold)),
+}));
+
+// Thresholds as error rates, by SLO target (30-day window).
+const byTarget = [99, 99.5, 99.9, 99.95, 99.99].map((slo) => ({
+  slo: `${formatNumber(slo, 6)}%`,
+  budget: `${formatNumber(100 - slo, 6)}%`,
+  rates: alertRows(slo, 30).map((r) => `${formatNumber(r.errorRatePercent)}%`),
+  max: formatNumber(maxBurnRate(slo)),
+}));
+
+// Figures quoted in the prose, computed rather than typed.
+const ex = {
+  burn02: formatNumber(burnRate(0.2, 99.9)),
+  left02: formatHours(hoursToExhaustion(burnRate(0.2, 99.9), 30)),
+  burn5at99: formatNumber(burnRate(5, 99)),
+  burn5at9999: formatNumber(burnRate(5, 99.99)),
+  left35: formatHours(hoursToExhaustion(35, 30)),
+  page28: formatNumber(alertRows(99.9, 28)[0].threshold),
+  ticket7: formatNumber(alertRows(99.9, 7)[3].threshold),
+  max90: formatNumber(maxBurnRate(90)),
+  err144at90: formatNumber(alertRows(90, 30)[0].errorRatePercent),
+  // One failure in ten requests during an hour, against a 99.9% target.
+  lowTrafficBurn: formatNumber(burnRate(10, 99.9)),
+};
+
+const faqs = [
+  {
+    q: 'What is an SLO burn rate?',
+    a: `How fast a service is spending its error budget, relative to the pace that would use the budget up exactly at the end of the SLO window. A burn rate of 1 means the budget lasts the whole window. A burn rate of 2 means it is gone in half the window. For a 99.9% target the budget is 0.1% of requests, so 0.2% errors is a burn rate of ${ex.burn02}.`,
+  },
+  {
+    q: 'How do you calculate burn rate?',
+    a: 'Divide the observed error rate by the error budget. The error budget is 100% minus the SLO target. With a 99.9% target and 1% of requests failing, the burn rate is 1 divided by 0.1, which is 10.',
+  },
+  {
+    q: 'Why is the burn rate threshold 14.4?',
+    a: 'It is the burn rate that spends 2% of a 30-day error budget in one hour: 0.02 times 720 hours, divided by 1 hour. Google\'s SRE Workbook recommends paging at that point. The 6 threshold is 5% of the budget in six hours, by the same arithmetic.',
+  },
+  {
+    q: 'Do the 14.4 and 6 thresholds work for a 28-day or 7-day SLO?',
+    a: `No, they are specific to 30 days. The threshold is the budget share times the SLO window, divided by the alert window, so it changes with the SLO window. For 28 days the one-hour threshold is ${ex.page28}. Pick your window in the calculator and it recalculates all four.`,
+  },
+  {
+    q: 'What is the difference between burn rate and error rate?',
+    a: `Error rate is the share of requests that fail. Burn rate is that share measured against what the SLO allows, so it means the same thing for every service. A 5% error rate is a burn rate of ${ex.burn5at99} against a 99% target and ${ex.burn5at9999} against a 99.99% target.`,
+  },
+  {
+    q: 'How long until my error budget runs out?',
+    a: 'Divide the SLO window by the burn rate. At a burn rate of 10, a 30-day budget lasts 3 days. If part of the budget is already spent, multiply by the share that is left. The calculator does both.',
+  },
+  {
+    q: 'Why use two windows for one alert?',
+    a: 'The long window shows that a meaningful share of the budget has gone. The short window, one twelfth as long, shows that the budget is still being spent now. Requiring both means the alert stops soon after the problem does, instead of staying on until the long window has cleared.',
+  },
+  {
+    q: 'Is anything sent to a server?',
+    a: 'No. The arithmetic runs in your browser and the page works offline.',
+  },
+];
+
+const pageUrl = 'https://cloudzeta.solutions/tools/slo-burn-rate-calculator/';
+
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'FAQPage',
+      '@id': `${pageUrl}#faq`,
+      mainEntity: faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#app`,
+      name: 'Cloudzeta SLO Burn Rate Calculator',
+      url: pageUrl,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Any modern web browser',
+      description:
+        'Free SLO burn rate calculator. Turn an error rate into a burn rate and the time until the error budget is gone, and get multiwindow, multi-burn-rate alert thresholds for any SLO target and window, with Prometheus rules. No ads, no tracking.',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      featureList: [
+        'Burn rate from an SLO target and an observed error rate',
+        'Time until the error budget is exhausted, with budget already spent taken into account',
+        'Multiwindow, multi-burn-rate alert thresholds for 7, 14, 28, 30 and 90 day SLO windows',
+        'How long each alert takes to fire at the current error rate',
+        'Warns about thresholds that can never fire',
+        'Prometheus alerting rules to copy',
+        'Runs offline. Nothing is sent to a server',
+      ],
+      publisher: {
+        '@type': 'Organization',
+        name: 'Cloudzeta Solutions',
+        url: 'https://cloudzeta.solutions',
+      },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://cloudzeta.solutions/' },
+        { '@type': 'ListItem', position: 2, name: 'Tools', item: 'https://cloudzeta.solutions/tools/' },
+        { '@type': 'ListItem', position: 3, name: 'SLO Burn Rate Calculator', item: pageUrl },
+      ],
+    },
+  ],
+};
+---
+
+<Layout
+  title="SLO Burn Rate Calculator | Error Budget Alert Thresholds"
+  description="Turn an error rate into an SLO burn rate and the time until the error budget runs out, with multiwindow alert thresholds for any target and window. Free, no ads."
+>
+  <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
+
+  <Navbar minimal client:load />
+
+  <main>
+    <section class="pt-20 pb-12 md:pt-28 md:pb-16 px-4 sm:px-6 bg-[radial-gradient(78%_120%_at_50%_-8%,#eef5ff_0%,#ffffff_58%)]">
+      <div class="max-w-5xl mx-auto text-center mb-6 md:mb-7">
+        <h1 class="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-tx-primary leading-[1.08]">
+          SLO Burn Rate Calculator
+        </h1>
+      </div>
+
+      <div class="max-w-3xl mx-auto">
+        <SloBurnRateCalculator client:load />
+        <p class="text-base text-tx-secondary text-center text-balance mt-6">
+          How fast the error budget is going, when it runs out, and the alert thresholds that match
+          your target and window.
+        </p>
+      </div>
+    </section>
+
+    <!--
+      Page one for "slo burn rate calculator" is vendor documentation that
+      explains the formula for one product. The explanation that competes
+      with it lives here as plain HTML, with the tables computed at build time.
+    -->
+    <section class="py-16 px-6 border-t border-glass-border">
+      <div class="max-w-3xl mx-auto space-y-10">
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">The burn rate formula</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Burn rate is the observed error rate divided by the error budget, and the error budget is
+            100% minus the SLO target:
+          </p>
+          <p class={`${mono} bg-surface border border-glass-border rounded-xl px-4 py-3 mb-3`}>
+            burn rate = error rate / (100% - SLO target)
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            A burn rate of 1 spends the budget at exactly the pace that leaves none at the end of the
+            SLO window. With a 99.9% target the budget is 0.1%, so a steady 0.1% of failed requests is
+            a burn rate of 1, and 0.2% is a burn rate of {ex.burn02}, which empties a 30-day budget in
+            {ex.left02}. Anything above 1 runs out early. Anything below 1 leaves budget unspent.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Burn rate to time until the budget is gone
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-4">
+            Time left is the SLO window divided by the burn rate. For a 99.9% target over 30 days:
+          </p>
+          <div class="overflow-x-auto rounded-2xl border border-glass-border bg-white">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wide text-tx-secondary border-b border-glass-border bg-surface/60">
+                  <th class="px-4 py-2.5 font-semibold">Burn rate</th>
+                  <th class="px-4 py-2.5 font-semibold">Error rate at 99.9%</th>
+                  <th class="px-4 py-2.5 font-semibold">30-day budget lasts</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                {
+                  exhaustion.map((r) => (
+                    <tr>
+                      <td class="px-4 py-2 tabular-nums font-semibold text-tx-primary">{r.rate}</td>
+                      <td class="px-4 py-2 tabular-nums text-tx-secondary">{r.errorRate}</td>
+                      <td class="px-4 py-2 tabular-nums text-tx-secondary">{r.left}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-4">
+            The last row is a total outage: with every request failing, a 99.9% service has about 43
+            minutes of budget for the whole month.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Where 14.4 and 6 come from</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            An alert threshold is the burn rate that spends a chosen share of the budget within the
+            alert window:
+          </p>
+          <p class={`${mono} bg-surface border border-glass-border rounded-xl px-4 py-3 mb-3`}>
+            threshold = budget share x SLO window / alert window
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            Google's SRE Workbook suggests paging when 2% of the budget goes in one hour or 5% goes in
+            six hours, and opening a ticket when 10% goes in three days. Over a 30-day window, which is
+            720 hours, that is 0.02 x 720 / 1 = 14.4, 0.05 x 720 / 6 = 6 and 0.10 x 720 / 72 = 1. The
+            workbook's sample rule adds a second ticket condition, a burn rate of 3 over 24 hours,
+            which is also 10% of the budget.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Thresholds for 7, 14, 28, 30 and 90 day windows
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-4">
+            The familiar numbers only hold for 30 days. Keep the same budget shares and alert windows,
+            change the SLO window, and the burn rate thresholds change with it:
+          </p>
+          <div class="overflow-x-auto rounded-2xl border border-glass-border bg-white">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wide text-tx-secondary border-b border-glass-border bg-surface/60">
+                  <th class="px-4 py-2.5 font-semibold">SLO window</th>
+                  <th class="px-4 py-2.5 font-semibold">Page: 2% in 1 h</th>
+                  <th class="px-4 py-2.5 font-semibold">Page: 5% in 6 h</th>
+                  <th class="px-4 py-2.5 font-semibold">Ticket: 10% in 24 h</th>
+                  <th class="px-4 py-2.5 font-semibold">Ticket: 10% in 3 days</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                {
+                  byWindow.map((w) => (
+                    <tr>
+                      <td class="px-4 py-2 font-semibold text-tx-primary whitespace-nowrap">{w.days} days</td>
+                      {w.thresholds.map((t) => (
+                        <td class="px-4 py-2 tabular-nums text-tx-secondary">{t}</td>
+                      ))}
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-4">
+            A threshold under 1 is a warning sign. Over a 7-day window, 10% of the budget in three days
+            is a burn rate of {ex.ticket7}, a pace the budget survives, so that alert would fire while
+            the service is comfortably inside its SLO. For short windows, raise the budget share or
+            drop the slowest alert.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            The same thresholds as error rates
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-4">
+            Multiply a burn rate by the error budget to get the error rate that triggers it. For a
+            30-day window:
+          </p>
+          <div class="overflow-x-auto rounded-2xl border border-glass-border bg-white">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wide text-tx-secondary border-b border-glass-border bg-surface/60">
+                  <th class="px-4 py-2.5 font-semibold">SLO target</th>
+                  <th class="px-4 py-2.5 font-semibold">Error budget</th>
+                  <th class="px-4 py-2.5 font-semibold">14.4 (1 h)</th>
+                  <th class="px-4 py-2.5 font-semibold">6 (6 h)</th>
+                  <th class="px-4 py-2.5 font-semibold">3 (24 h)</th>
+                  <th class="px-4 py-2.5 font-semibold">1 (3 days)</th>
+                  <th class="px-4 py-2.5 font-semibold">Highest possible burn rate</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                {
+                  byTarget.map((t) => (
+                    <tr>
+                      <td class="px-4 py-2 font-semibold text-tx-primary">{t.slo}</td>
+                      <td class="px-4 py-2 tabular-nums text-tx-secondary">{t.budget}</td>
+                      {t.rates.map((r) => (
+                        <td class="px-4 py-2 tabular-nums text-tx-secondary">{r}</td>
+                      ))}
+                      <td class="px-4 py-2 tabular-nums text-tx-secondary">{t.max}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-4">
+            The last column matters for loose targets. When every request fails, the burn rate is 1
+            divided by the error budget, and it cannot go higher. A 90% target tops out at a burn rate
+            of {ex.max90}, so a 14.4 threshold would need {ex.err144at90}% of requests to fail and the
+            alert can never fire. The calculator flags this and leaves the rule out.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Why each alert checks two windows
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            A single burn rate alert has two weaknesses. With one threshold, anything just under it
+            goes unnoticed: a lone 36x alert never fires at a burn rate of 35, which still empties a
+            30-day budget in {ex.left35}. That is why there are several thresholds, fast ones for
+            sharp failures and slow ones for a steady leak.
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            The second weakness is that a long window keeps an alert firing long after the errors have
+            stopped. So each threshold is checked over two windows at once: the long one, and a short
+            one that is one twelfth as long (5 minutes for 1 hour, 30 minutes for 6 hours). The alert
+            fires only while both are over the threshold, and clears once the short window recovers.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">A caution for low-traffic services</h2>
+          <p class="text-tx-secondary leading-relaxed">
+            Burn rates are ratios, and ratios are noisy when there are few requests. A service that
+            takes ten requests in an hour and fails one of them has a 10% error rate for that hour,
+            which is a burn rate of {ex.lowTrafficBurn} against a 99.9% target, from a single failure.
+            The SRE Workbook suggests other approaches for such services, including generating
+            artificial traffic, monitoring several small services as one, or changing the product so a
+            single failure matters less.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="py-24 px-6 bg-surface border-t border-glass-border">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-12 text-center">
+          SLO burn rate FAQs
+        </h2>
+        <div class="space-y-3">
+          {
+            faqs.map((faq) => (
+              <details class="group bg-white border border-glass-border rounded-2xl overflow-hidden shadow-sm">
+                <summary class="flex items-center justify-between gap-4 cursor-pointer p-6 font-semibold text-tx-primary list-none hover:text-accent transition-colors">
+                  {faq.q}
+                  <svg class="w-5 h-5 shrink-0 text-tx-secondary transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                </summary>
+                <p class="px-6 pb-6 text-tx-secondary leading-relaxed">{faq.a}</p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <RelatedTools current="/tools/slo-burn-rate-calculator/" />
+
+    <footer class="py-12 px-6 border-t border-glass-border">
+      <p class="max-w-3xl mx-auto text-center text-sm text-tx-secondary leading-relaxed">
+        A free tool from <a href="/" class="text-tx-primary hover:text-accent font-medium">Cloudzeta
+        Solutions</a>. No ads, no tracking, no account. It stays that way.
+        <br class="hidden sm:block" />
+        Need the downtime a target allows? Try the
+        <a href="/tools/sla-calculator/" class="text-tx-primary hover:text-accent font-medium">SLA and uptime calculator</a>,
+        or see all <a href="/tools/" class="text-tx-primary hover:text-accent font-medium">free tools</a>.
+      </p>
+    </footer>
+  </main>
+</Layout>

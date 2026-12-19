@@ -62,6 +62,12 @@ export const categories: { name: string; tools: ToolEntry[] }[] = [
         tags: ['SLA', 'Uptime', 'Error budget'],
       },
       {
+        href: '/tools/slo-burn-rate-calculator/',
+        name: 'SLO Burn Rate Calculator',
+        desc: 'Burn rate and time until the error budget is gone, with multiwindow alert thresholds for any SLO target and window and Prometheus rules to copy.',
+        tags: ['SLO', 'Error budget', 'Alerting'],
+      },
+      {
         href: '/tools/latency-percentile-calculator/',
         name: 'Latency Percentile Calculator',
         desc: 'Paste response-time samples and get P50 through P99.9 with min, mean, max and a long-tail warning.',
@@ -206,10 +212,12 @@ const RELATED: Record<string, string[]> = {
   '/tools/dns-ttl-planner/': ['/tools/dns-zone-file-checker/', '/blog/how-to-migrate-dns-to-cloudflare/', '/tools/port-reference/'],
   '/tools/dns-zone-file-checker/': ['/tools/dns-ttl-planner/', '/blog/how-to-migrate-dns-to-cloudflare/', '/tools/port-reference/'],
   '/tools/port-reference/': ['/tools/subnet-calculator/', '/tools/dns-zone-file-checker/', '/tools/bandwidth-calculator/'],
-  '/tools/sla-calculator/': ['/tools/downtime-cost-calculator/', '/tools/latency-percentile-calculator/', '/tools/retry-backoff-calculator/'],
+  // An SLA sets the target; the burn rate says how fast its error budget is going.
+  '/tools/sla-calculator/': ['/tools/downtime-cost-calculator/', '/tools/slo-burn-rate-calculator/', '/tools/latency-percentile-calculator/'],
+  '/tools/slo-burn-rate-calculator/': ['/tools/sla-calculator/', '/tools/latency-percentile-calculator/', '/tools/retry-backoff-calculator/'],
   '/tools/latency-percentile-calculator/': ['/tools/latency-budget-calculator/', '/tools/littles-law-calculator/', '/tools/sla-calculator/'],
   '/tools/littles-law-calculator/': ['/tools/latency-percentile-calculator/', '/tools/retry-backoff-calculator/', '/tools/kubernetes-qos-calculator/'],
-  '/tools/retry-backoff-calculator/': ['/tools/sla-calculator/', '/tools/littles-law-calculator/', '/tools/downtime-cost-calculator/'],
+  '/tools/retry-backoff-calculator/': ['/tools/sla-calculator/', '/tools/slo-burn-rate-calculator/', '/tools/littles-law-calculator/'],
   '/tools/downtime-cost-calculator/': ['/tools/sla-calculator/', '/tools/latency-budget-calculator/', '/tools/retry-backoff-calculator/'],
   '/tools/latency-budget-calculator/': ['/tools/latency-percentile-calculator/', '/tools/bandwidth-calculator/', '/tools/sla-calculator/'],
   '/tools/kubernetes-resource-units-converter/': ['/tools/kubernetes-qos-calculator/', '/tools/bandwidth-calculator/', '/tools/eks-max-pods-calculator/'],
