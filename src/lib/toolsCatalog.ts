@@ -50,6 +50,12 @@ export const categories: { name: string; tools: ToolEntry[] }[] = [
         desc: 'Max pods per node for any EC2 instance type on Amazon EKS, with prefix delegation, custom networking and the managed node group caps.',
         tags: ['EKS', 'Kubernetes', 'AWS'],
       },
+      {
+        href: '/tools/s3-multipart-upload-part-size-calculator/',
+        name: 'S3 Multipart Upload Part Size Calculator',
+        desc: 'The part size an object needs to fit in 10,000 parts, the size the AWS CLI and boto3 pick, the part count, and settings to copy.',
+        tags: ['S3', 'AWS', 'Uploads'],
+      },
     ],
   },
   {
@@ -208,7 +214,9 @@ const EXTRA: Record<string, ToolEntry> = {
  */
 const RELATED: Record<string, string[]> = {
   '/tools/subnet-calculator/': ['/tools/port-reference/', '/tools/bandwidth-calculator/', '/tools/eks-max-pods-calculator/'],
-  '/tools/bandwidth-calculator/': ['/tools/latency-budget-calculator/', '/tools/subnet-calculator/', '/tools/kubernetes-resource-units-converter/'],
+  // Part size settles how an upload is split; the bandwidth tool says how long it takes.
+  '/tools/bandwidth-calculator/': ['/tools/latency-budget-calculator/', '/tools/subnet-calculator/', '/tools/s3-multipart-upload-part-size-calculator/'],
+  '/tools/s3-multipart-upload-part-size-calculator/': ['/tools/bandwidth-calculator/', '/tools/eks-max-pods-calculator/', '/tools/subnet-calculator/'],
   '/tools/dns-ttl-planner/': ['/tools/dns-zone-file-checker/', '/blog/how-to-migrate-dns-to-cloudflare/', '/tools/port-reference/'],
   '/tools/dns-zone-file-checker/': ['/tools/dns-ttl-planner/', '/blog/how-to-migrate-dns-to-cloudflare/', '/tools/port-reference/'],
   '/tools/port-reference/': ['/tools/subnet-calculator/', '/tools/dns-zone-file-checker/', '/tools/bandwidth-calculator/'],

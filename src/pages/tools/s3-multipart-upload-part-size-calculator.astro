@@ -1,0 +1,470 @@
+---
+/**
+ * ============================================================================
+ *  DO NOT ADD ANALYTICS, ADS, OR THIRD-PARTY SCRIPTS TO THIS PAGE.
+ * ============================================================================
+ *  Same commitment as the other tools: no ads, no trackers, works offline.
+ *  Any external script makes those published claims false.
+ * ============================================================================
+ *
+ * Sources for every limit, default and behaviour on this page, all opened on
+ * 23 Dec 2026:
+ *  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html
+ *    Maximum object size 48.8 TiB; 10,000 parts; part numbers 1 to 10,000;
+ *    part size 5 MiB to 5 GiB; no minimum for the last part; 1,000 parts per
+ *    list parts request; 1,000 uploads per list multipart uploads request.
+ *  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
+ *    "It's a best practice to use multipart upload for objects that are 100 MB
+ *    or larger"; parts upload independently and in any order; a failed part
+ *    can be retransmitted alone; "Smaller part size minimizes the impact of
+ *    restarting a failed upload due to a network error"; parts are billed
+ *    until the upload is completed or stopped; the AbortIncompleteMultipartUpload
+ *    lifecycle recommendation.
+ *  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html
+ *    The lifecycle JSON with DaysAfterInitiation 7 and the put-bucket-lifecycle-configuration command.
+ *  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html
+ *    "With a single PUT operation, you can upload a single object up to 5 GB in size."
+ *  - https://docs.aws.amazon.com/cli/latest/topic/s3-config.html
+ *    multipart_threshold default 8MB; multipart_chunksize default 8MB, minimum
+ *    for uploads 5MB; max_concurrent_requests default 10; the chunk size "will
+ *    be automatically adjusted to a valid value".
+ *  - github.com/aws/aws-cli, awscli/customizations/s3/utils.py: SIZE_SUFFIX
+ *    maps "mb" to 1024**2.
+ *  - github.com/boto/s3transfer, s3transfer/utils.py: ChunksizeAdjuster doubles
+ *    the chunk size until the part count is 10,000 or fewer, then clamps it to
+ *    5 MiB to 5 GiB.
+ *  - github.com/boto/boto3, boto3/s3/transfer.py: TransferConfig defaults
+ *    (multipart_threshold and multipart_chunksize 8 * MB, max_concurrency 10).
+ *  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html
+ *    The multipart ETag is the MD5 of the concatenated part MD5 digests, and
+ *    "Amazon S3 adds a dash with the total number of parts to the end".
+ * Every number in the tables and prose is computed at build time by
+ * src/lib/s3multipart.ts, whose tests pin values worked out separately.
+ */
+import Layout from '../../layouts/Layout.astro';
+import { Navbar } from '../../components/Navbar';
+import RelatedTools from '../../components/RelatedTools.astro';
+import { S3MultipartCalculator } from '../../components/tools/S3MultipartCalculator';
+import {
+  GIB,
+  MAX_OBJECT_BYTES,
+  MIB,
+  TIB,
+  cliPartBytes,
+  formatBytes,
+  formatCount,
+  maxObjectBytesForPart,
+  minPartBytes,
+  minPartMiB,
+  partCount,
+  partSizeRangeForCount,
+} from '../../lib/s3multipart';
+
+const mono = 'font-mono text-sm text-tx-primary';
+
+// Object size to part size.
+const bySize = (
+  [
+    ['100 MiB', 100 * MIB],
+    ['1 GiB', GIB],
+    ['10 GiB', 10 * GIB],
+    ['50 GiB', 50 * GIB],
+    ['100 GiB', 100 * GIB],
+    ['500 GiB', 500 * GIB],
+    ['1 TiB', TIB],
+    ['5 TiB', 5 * TIB],
+    ['10 TiB', 10 * TIB],
+    ['48.83 TiB (the maximum)', MAX_OBJECT_BYTES],
+  ] as [string, number][]
+).map(([label, bytes]) => {
+  const smallest = minPartMiB(bytes) * MIB;
+  const cli = cliPartBytes(bytes);
+  return {
+    label,
+    smallest: formatBytes(smallest),
+    smallestParts: formatCount(partCount(bytes, smallest)),
+    cli: formatBytes(cli),
+    cliParts: formatCount(partCount(bytes, cli)),
+  };
+});
+
+// Part size to the largest object it can carry.
+const byPart = [5, 8, 16, 32, 64, 100, 128, 256, 512, 1024, 5120].map((mib) => ({
+  part: formatBytes(mib * MIB),
+  max: formatBytes(maxObjectBytesForPart(mib * MIB)),
+}));
+
+// Figures quoted in the prose, computed rather than typed.
+const etag = partSizeRangeForCount(GIB, 128)!;
+const ex = {
+  maxObject: formatBytes(MAX_OBJECT_BYTES),
+  maxAt5: formatBytes(maxObjectBytesForPart(5 * MIB)),
+  maxAt8: formatBytes(maxObjectBytesForPart(8 * MIB)),
+  tibExact: formatCount(minPartBytes(TIB)),
+  tibExactMiB: formatBytes(minPartBytes(TIB)),
+  tibMiB: formatBytes(minPartMiB(TIB) * MIB),
+  tibParts: formatCount(partCount(TIB, minPartMiB(TIB) * MIB)),
+  tibCli: formatBytes(cliPartBytes(TIB)),
+  tibCliParts: formatCount(partCount(TIB, cliPartBytes(TIB))),
+  hundredAt8: formatCount(partCount(100 * GIB, 8 * MIB)),
+  hundredCli: formatBytes(cliPartBytes(100 * GIB)),
+  hundredCliParts: formatCount(partCount(100 * GIB, cliPartBytes(100 * GIB))),
+  gibAt8: formatCount(partCount(GIB, 8 * MIB)),
+  etagMin: formatCount(etag.min),
+  etagMax: formatCount(etag.max),
+  inFlight128: formatBytes(128 * MIB * 10),
+};
+
+const lifecycleJson = `{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-uploads",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}`;
+
+const faqs = [
+  {
+    q: 'What is the maximum part size for an S3 multipart upload?',
+    a: '5 GiB. Every part must be between 5 MiB and 5 GiB, except the last part, which has no minimum size.',
+  },
+  {
+    q: 'What is the minimum part size for an S3 multipart upload?',
+    a: '5 MiB, which is 5,242,880 bytes. The last part is exempt and can be any size. In a one-part upload the only part is also the last, so it can be smaller than 5 MiB.',
+  },
+  {
+    q: 'How many parts can an S3 multipart upload have?',
+    a: 'At most 10,000, numbered 1 to 10,000. That is why large objects need larger parts: the part size must be at least the object size divided by 10,000.',
+  },
+  {
+    q: 'What is the largest object S3 multipart upload can create?',
+    a: `10,000 parts of 5 GiB each, which is 50,000 GiB or ${ex.maxObject}. AWS documents the maximum object size as 48.8 TiB.`,
+  },
+  {
+    q: 'What part size does the AWS CLI use?',
+    a: `8 MiB by default, set by multipart_chunksize. If a file would need more than 10,000 parts at that size, the classic transfer client doubles the part size until it fits. A 100 GiB file would be ${ex.hundredAt8} parts at 8 MiB, so it is uploaded in ${ex.hundredCli} parts, ${ex.hundredCliParts} of them.`,
+  },
+  {
+    q: 'How do I calculate the part size for a large file?',
+    a: `Divide the object size in bytes by 10,000 and round up. If the result is under 5 MiB, use 5 MiB. For 1 TiB that gives ${ex.tibExact} bytes, so ${ex.tibMiB} is the smallest whole MiB setting.`,
+  },
+  {
+    q: 'How can I tell what part size an object was uploaded with?',
+    a: `A multipart ETag ends in a dash and the number of parts. Divide the object size by that number to get the range the part size must have been in. A 1 GiB object with an ETag ending in -${ex.gibAt8} was uploaded in 8 MiB parts.`,
+  },
+  {
+    q: 'Do I pay for a multipart upload that never finished?',
+    a: 'Yes. The parts already uploaded are stored and billed until the upload is completed or stopped. AWS recommends a lifecycle rule with the AbortIncompleteMultipartUpload action to remove them after a set number of days.',
+  },
+  {
+    q: 'Is anything sent to a server?',
+    a: 'No. The arithmetic runs in your browser and the page works offline.',
+  },
+];
+
+const pageUrl = 'https://cloudzeta.solutions/tools/s3-multipart-upload-part-size-calculator/';
+
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'FAQPage',
+      '@id': `${pageUrl}#faq`,
+      mainEntity: faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#app`,
+      name: 'Cloudzeta S3 Multipart Upload Part Size Calculator',
+      url: pageUrl,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Any modern web browser',
+      description:
+        'Free Amazon S3 multipart upload calculator. Enter an object size and get the smallest part size that fits in 10,000 parts, the part size the AWS CLI and boto3 use, the part count, and settings to copy. No ads, no tracking.',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      featureList: [
+        'Smallest part size that keeps an object within 10,000 parts',
+        'The part size the AWS CLI and boto3 choose for a file of that size',
+        'Part count, last part size and request count for any part size',
+        'Checks a part size against the 5 MiB and 5 GiB limits',
+        'AWS CLI and boto3 settings to copy',
+        'Part size worked back from the number at the end of a multipart ETag',
+        'Runs offline. Nothing is sent to a server',
+      ],
+      publisher: {
+        '@type': 'Organization',
+        name: 'Cloudzeta Solutions',
+        url: 'https://cloudzeta.solutions',
+      },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://cloudzeta.solutions/' },
+        { '@type': 'ListItem', position: 2, name: 'Tools', item: 'https://cloudzeta.solutions/tools/' },
+        { '@type': 'ListItem', position: 3, name: 'S3 Multipart Upload Part Size Calculator', item: pageUrl },
+      ],
+    },
+  ],
+};
+
+const th = 'px-4 py-2.5 font-semibold';
+const td = 'px-4 py-2 tabular-nums text-tx-secondary';
+---
+
+<Layout
+  title="S3 Multipart Upload Part Size Calculator | Limits and Part Count"
+  description="Find the part size for an Amazon S3 multipart upload: the 5 MiB minimum, 5 GiB maximum and 10,000 part limit, applied to your object size. Free, no ads."
+>
+  <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
+
+  <Navbar minimal client:load />
+
+  <main>
+    <section class="pt-20 pb-12 md:pt-28 md:pb-16 px-4 sm:px-6 bg-[radial-gradient(78%_120%_at_50%_-8%,#eef5ff_0%,#ffffff_58%)]">
+      <div class="max-w-5xl mx-auto text-center mb-6 md:mb-7">
+        <h1 class="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-tx-primary leading-[1.08]">
+          S3 Multipart Upload Part Size Calculator
+        </h1>
+      </div>
+
+      <div class="max-w-3xl mx-auto">
+        <S3MultipartCalculator client:load />
+        <p class="text-base text-tx-secondary text-center text-balance mt-6">
+          The part size an object needs to stay within 10,000 parts, the size the AWS CLI picks, and
+          the settings to use.
+        </p>
+      </div>
+    </section>
+
+    <!--
+      People search for the limits themselves ("s3 multipart upload max part
+      size", "minimum part size", "size limit"), so they are answered here in
+      plain HTML, with the tables computed at build time.
+    -->
+    <section class="py-16 px-6 border-t border-glass-border">
+      <div class="max-w-3xl mx-auto space-y-10">
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">S3 multipart upload limits</h2>
+          <div class="overflow-x-auto rounded-2xl border border-glass-border bg-white">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wide text-tx-secondary border-b border-glass-border bg-surface/60">
+                  <th class={th}>Limit</th>
+                  <th class={th}>Value</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                <tr><td class="px-4 py-2 font-semibold text-tx-primary">Minimum part size</td><td class={td}>5 MiB (5,242,880 bytes). The last part has no minimum.</td></tr>
+                <tr><td class="px-4 py-2 font-semibold text-tx-primary">Maximum part size</td><td class={td}>5 GiB (5,368,709,120 bytes)</td></tr>
+                <tr><td class="px-4 py-2 font-semibold text-tx-primary">Maximum number of parts</td><td class={td}>10,000, numbered 1 to 10,000</td></tr>
+                <tr><td class="px-4 py-2 font-semibold text-tx-primary">Maximum object size</td><td class={td}>48.8 TiB (10,000 parts of 5 GiB)</td></tr>
+                <tr><td class="px-4 py-2 font-semibold text-tx-primary">Single PUT, without multipart</td><td class={td}>Up to 5 GB</td></tr>
+                <tr><td class="px-4 py-2 font-semibold text-tx-primary">Parts returned per list parts request</td><td class={td}>1,000</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-4">
+            These are the limits Amazon S3 documents. AWS suggests multipart upload for objects of
+            100 MB or more. Other S3-compatible storage services set their own limits, so check
+            theirs before relying on these numbers.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">How to work out the part size</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            The 10,000 part limit is what decides it. The part size has to be at least the object
+            size divided by 10,000, and never less than 5 MiB:
+          </p>
+          <p class={`${mono} bg-surface border border-glass-border rounded-xl px-4 py-3 mb-3`}>
+            smallest part size = max(5 MiB, object size / 10,000, rounded up)
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            With 5 MiB parts an object can reach {ex.maxAt5}. Past that, the part size has to grow
+            with the object. A 1 TiB object needs parts of at least {ex.tibExact} bytes, which is
+            {ex.tibExactMiB}, so {ex.tibMiB} is the smallest whole MiB setting and gives
+            {ex.tibParts} parts.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Part size by object size</h2>
+          <div class="overflow-x-auto rounded-2xl border border-glass-border bg-white">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wide text-tx-secondary border-b border-glass-border bg-surface/60">
+                  <th class={th}>Object size</th>
+                  <th class={th}>Smallest part size</th>
+                  <th class={th}>Parts</th>
+                  <th class={th}>AWS CLI part size</th>
+                  <th class={th}>Parts</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                {
+                  bySize.map((r) => (
+                    <tr>
+                      <td class="px-4 py-2 font-semibold text-tx-primary whitespace-nowrap">{r.label}</td>
+                      <td class={td}>{r.smallest}</td>
+                      <td class={td}>{r.smallestParts}</td>
+                      <td class={td}>{r.cli}</td>
+                      <td class={td}>{r.cliParts}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-4">
+            "Smallest part size" is rounded up to a whole MiB. The AWS CLI column is what its
+            classic transfer client uses when multipart_chunksize is left at the default.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            What the AWS CLI and boto3 do by default
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Both switch to multipart at 8 MiB (multipart_threshold), use 8 MiB parts
+            (multipart_chunksize) and send up to 10 requests at once (max_concurrent_requests in the
+            CLI, max_concurrency in boto3). Sizes written as 8MB in the CLI configuration mean
+            8 x 1024 x 1024 bytes.
+          </p>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Ten thousand 8 MiB parts cover {ex.maxAt8}. For a larger file of known size, the transfer
+            library doubles the part size until the file fits in 10,000 parts, then keeps the result
+            within 5 MiB to 5 GiB. So a 1 TiB file goes up in {ex.tibCli} parts, {ex.tibCliParts} of
+            them, without any setting being changed. The same adjustment applies to a part size you
+            configure yourself if it is too small for the file.
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            The AWS CLI can also use a different transfer client, built on the AWS Common Runtime,
+            selected by the preferred_transfer_client setting. The numbers on this page describe the
+            classic client and boto3.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Largest object for each part size</h2>
+          <p class="text-tx-secondary leading-relaxed mb-4">
+            Going the other way: a fixed part size caps the object at 10,000 times that size. This
+            matters for tools and SDKs that do not adjust the part size for you.
+          </p>
+          <div class="overflow-x-auto rounded-2xl border border-glass-border bg-white">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wide text-tx-secondary border-b border-glass-border bg-surface/60">
+                  <th class={th}>Part size</th>
+                  <th class={th}>Largest object (10,000 parts)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                {
+                  byPart.map((r) => (
+                    <tr>
+                      <td class="px-4 py-2 font-semibold text-tx-primary tabular-nums">{r.part}</td>
+                      <td class={td}>{r.max}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Choosing between small and large parts</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Parts upload independently and in any order, and a part that fails can be sent again
+            without touching the others. Smaller parts mean less to resend after a network error.
+            Larger parts mean fewer requests for the same object.
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            Part size also sets how much data is in transit at once: the part size times the number
+            of parts being uploaded in parallel. At 128 MiB parts and 10 at a time that is
+            {ex.inFlight128}. A client that holds each part in memory while sending it needs about
+            that much RAM, so on a small machine lower one of the two.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">
+            Unfinished uploads are still billed
+          </h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Parts that have been uploaded are stored, and charged for, until the upload is completed
+            or stopped. An upload that was interrupted and never resumed leaves its parts behind.
+            AWS recommends a lifecycle rule that
+            stops incomplete uploads after a number of days:
+          </p>
+          <pre class="text-[12px] leading-relaxed font-mono bg-surface border border-glass-border rounded-xl p-4 overflow-x-auto text-tx-primary mb-3">{lifecycleJson}</pre>
+          <pre class="text-[12px] leading-relaxed font-mono bg-surface border border-glass-border rounded-xl p-4 overflow-x-auto text-tx-primary">aws s3api put-bucket-lifecycle-configuration \
+  --bucket amzn-s3-demo-bucket \
+  --lifecycle-configuration file://lifecycle.json</pre>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Part size and the ETag</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            The ETag of an object uploaded in parts is not the MD5 of the whole object. S3 takes the
+            MD5 digest of each part, joins the digests, takes the MD5 of that, and adds a dash and
+            the number of parts. The result depends on where the part boundaries fall, so it depends
+            on the part size.
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            To reproduce an ETag locally you need the part size that was used. The number after the
+            dash narrows it down: a 1 GiB object with an ETag ending in -{ex.gibAt8} must have had
+            parts between {ex.etagMin} and {ex.etagMax} bytes, and 8 MiB is the only usual setting in
+            that range. The calculator does this for any size and part count.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="py-24 px-6 bg-surface border-t border-glass-border">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-12 text-center">
+          S3 multipart upload FAQs
+        </h2>
+        <div class="space-y-3">
+          {
+            faqs.map((faq) => (
+              <details class="group bg-white border border-glass-border rounded-2xl overflow-hidden shadow-sm">
+                <summary class="flex items-center justify-between gap-4 cursor-pointer p-6 font-semibold text-tx-primary list-none hover:text-accent transition-colors">
+                  {faq.q}
+                  <svg class="w-5 h-5 shrink-0 text-tx-secondary transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                </summary>
+                <p class="px-6 pb-6 text-tx-secondary leading-relaxed">{faq.a}</p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <RelatedTools current="/tools/s3-multipart-upload-part-size-calculator/" />
+
+    <footer class="py-12 px-6 border-t border-glass-border">
+      <p class="max-w-3xl mx-auto text-center text-sm text-tx-secondary leading-relaxed">
+        A free tool from <a href="/" class="text-tx-primary hover:text-accent font-medium">Cloudzeta
+        Solutions</a>. No ads, no tracking, no account. It stays that way.
+        <br class="hidden sm:block" />
+        Need to know how long the upload will take? Try the
+        <a href="/tools/bandwidth-calculator/" class="text-tx-primary hover:text-accent font-medium">bandwidth and transfer calculator</a>,
+        or see all <a href="/tools/" class="text-tx-primary hover:text-accent font-medium">free tools</a>.
+      </p>
+    </footer>
+  </main>
+</Layout>
