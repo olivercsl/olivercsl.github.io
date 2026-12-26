@@ -11,11 +11,25 @@ import Layout from '../../layouts/Layout.astro';
 import { Navbar } from '../../components/Navbar';
 import RelatedTools from '../../components/RelatedTools.astro';
 import { SlaCalculator } from '../../components/tools/SlaCalculator';
+import { COMMON_TARGETS, PERIODS, downtimeSeconds, formatDuration } from '../../lib/sla';
+
+// Table cells are computed at build time by the same code the widget runs.
+const TABLE_PERIODS = [
+  { key: 'day', label: 'Per day' },
+  { key: 'week', label: 'Per week' },
+  { key: 'month', label: 'Per month' },
+  { key: 'year', label: 'Per year' },
+] as const;
+const allowed = (pct: number, key: keyof typeof PERIODS) => formatDuration(downtimeSeconds(pct, PERIODS[key]));
 
 const faqs = [
   {
     q: 'What does 99.9% uptime actually mean?',
     a: 'It means the service may be down for at most 0.1% of the time: about 43.8 minutes in a month or 8 hours 46 minutes in a year. The calculator shows the allowed downtime for any target across a day, week, month, quarter and year.',
+  },
+  {
+    q: 'What does 99.8% uptime mean in downtime?',
+    a: `It allows the service to be down 0.2% of the time: about ${allowed(99.8, 'day')} a day, ${allowed(99.8, 'week')} a week, ${allowed(99.8, 'month')} a month or ${allowed(99.8, 'year')} a year. That is twice the downtime of 99.9%. It is also what you get from two services at 99.9% that both have to be up.`,
   },
   {
     q: 'How do I work out the SLA of several services combined?',
@@ -139,6 +153,40 @@ const schema = {
               </div>
             ))
           }
+        </div>
+      </div>
+    </section>
+
+    <!-- Downtime table: crawlable, so the common "99.x% uptime is how much downtime" answers are in the HTML -->
+    <section class="py-24 px-6 border-t border-glass-border">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-4 text-center">
+          Uptime percentage to downtime table
+        </h2>
+        <p class="text-tx-secondary leading-relaxed mb-6 text-center">
+          The downtime each availability target allows. A month is 30.44 days and a year is 365.25 days.
+        </p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead>
+              <tr class="border-b border-glass-border text-tx-primary">
+                <th class="py-2 pr-4 font-semibold">Uptime</th>
+                {TABLE_PERIODS.map((p) => <th class="py-2 pr-4 font-semibold whitespace-nowrap">{p.label}</th>)}
+              </tr>
+            </thead>
+            <tbody class="text-tx-secondary">
+              {
+                COMMON_TARGETS.map((t) => (
+                  <tr class="border-b border-glass-border">
+                    <td class="py-2 pr-4 font-semibold text-tx-primary whitespace-nowrap">{t}%</td>
+                    {TABLE_PERIODS.map((p) => (
+                      <td class="py-2 pr-4 font-mono whitespace-nowrap">{allowed(t, p.key)}</td>
+                    ))}
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
         </div>
       </div>
     </section>

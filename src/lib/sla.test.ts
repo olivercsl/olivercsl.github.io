@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  COMMON_TARGETS,
   PERIODS,
   downtimeSeconds,
   compositeAvailability,
@@ -10,6 +11,20 @@ import {
 } from './sla';
 
 describe('downtimeSeconds', () => {
+  it('gives the 99.8% figures the page table shows', () => {
+    // By hand: 0.2% of 86,400 s = 172.8 s; of 604,800 s = 1,209.6 s;
+    // of 2,629,800 s = 5,259.6 s (87.66 min); of 31,557,600 s = 63,115.2 s (17.532 h).
+    expect(downtimeSeconds(99.8, PERIODS.day)).toBeCloseTo(172.8, 6);
+    expect(downtimeSeconds(99.8, PERIODS.week)).toBeCloseTo(1209.6, 6);
+    expect(downtimeSeconds(99.8, PERIODS.month)).toBeCloseTo(5259.6, 6);
+    expect(downtimeSeconds(99.8, PERIODS.year)).toBeCloseTo(63115.2, 5);
+    expect(formatDuration(downtimeSeconds(99.8, PERIODS.day))).toBe('2m 53s');
+    expect(formatDuration(downtimeSeconds(99.8, PERIODS.week))).toBe('20m 10s');
+    expect(formatDuration(downtimeSeconds(99.8, PERIODS.month))).toBe('1h 27m');
+    expect(formatDuration(downtimeSeconds(99.8, PERIODS.year))).toBe('17h 31m');
+    expect(COMMON_TARGETS).toContain(99.8);
+  });
+
   it('computes the canonical nines table', () => {
     // 99.9% of a year allows ~8h 46m (with the 365.25d year)
     expect(downtimeSeconds(99.9, PERIODS.year)).toBeCloseTo(31_557.6, 0);

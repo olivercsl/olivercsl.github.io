@@ -17,7 +17,7 @@ export const PERIODS = {
 
 export type PeriodKey = keyof typeof PERIODS;
 
-export const COMMON_TARGETS = [90, 95, 99, 99.5, 99.9, 99.95, 99.99, 99.999] as const;
+export const COMMON_TARGETS = [90, 95, 99, 99.5, 99.8, 99.9, 99.95, 99.99, 99.999] as const;
 
 /** Allowed downtime in seconds for an availability percentage over a period. */
 export function downtimeSeconds(percent: number, periodSeconds: number): number {
