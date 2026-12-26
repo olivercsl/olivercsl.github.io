@@ -139,6 +139,12 @@ export const categories: { name: string; tools: ToolEntry[] }[] = [
         tags: ['JD Edwards', 'Dates', 'ERP'],
       },
       {
+        href: '/tools/julian-date-code-converter/',
+        name: 'Julian Date Code Converter',
+        desc: 'Day-of-year codes such as 6132 and 26132 from cartons, cans and paperwork to calendar dates and back, with every year a short code could mean.',
+        tags: ['Julian date', 'Date codes', 'Day of year'],
+      },
+      {
         href: '/tools/iso-8601-duration-converter/',
         name: 'ISO 8601 Duration Converter',
         desc: 'PT1H30M and P3DT4H5M6S to words, seconds and clock time, with an exact answer for durations containing months rather than a guess at 30 days.',
@@ -233,9 +239,11 @@ const RELATED: Record<string, string[]> = {
   // Pods on EKS take VPC addresses, and prefix delegation takes them in /28 blocks.
   '/tools/eks-max-pods-calculator/': ['/tools/subnet-calculator/', '/tools/kubernetes-qos-calculator/', '/tools/kubernetes-resource-units-converter/'],
   '/tools/time-zone-converter/': ['/tools/epoch-converter/', '/tools/iso-8601-duration-converter/', '/tools/excel-serial-date-converter/'],
-  '/tools/excel-serial-date-converter/': ['/tools/epoch-converter/', '/tools/jde-julian-date-converter/', '/tools/time-zone-converter/'],
+  '/tools/excel-serial-date-converter/': ['/tools/epoch-converter/', '/tools/jde-julian-date-converter/', '/tools/julian-date-code-converter/'],
   // JD Edwards dates usually reach people in an Excel export.
-  '/tools/jde-julian-date-converter/': ['/tools/excel-serial-date-converter/', '/tools/epoch-converter/', '/tools/time-zone-converter/'],
+  '/tools/jde-julian-date-converter/': ['/tools/excel-serial-date-converter/', '/tools/julian-date-code-converter/', '/tools/epoch-converter/'],
+  // Six-digit JD Edwards dates get typed into the code converter, and the reverse.
+  '/tools/julian-date-code-converter/': ['/tools/jde-julian-date-converter/', '/tools/excel-serial-date-converter/', '/tools/epoch-converter/'],
   // The LDAP tool decodes Active Directory durations such as maxPwdAge.
   '/tools/iso-8601-duration-converter/': ['/tools/epoch-converter/', '/tools/excel-serial-date-converter/', '/tools/ldap-timestamp-converter/'],
   '/tools/chrome-webkit-timestamp-converter/': ['/tools/epoch-converter/', '/tools/ldap-timestamp-converter/', '/tools/jde-julian-date-converter/'],

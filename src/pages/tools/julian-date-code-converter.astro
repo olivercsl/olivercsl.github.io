@@ -1,0 +1,379 @@
+---
+/**
+ * ============================================================================
+ *  DO NOT ADD ANALYTICS, ADS, OR THIRD-PARTY SCRIPTS TO THIS PAGE.
+ * ============================================================================
+ *  Same commitment as the other tools: no ads, no trackers, works offline.
+ *  Any external script makes those published claims false.
+ * ============================================================================
+ */
+import Layout from '../../layouts/Layout.astro';
+import { Navbar } from '../../components/Navbar';
+import RelatedTools from '../../components/RelatedTools.astro';
+import { JulianDateCodeConverter } from '../../components/tools/JulianDateCodeConverter';
+import { dateToCodes, monthTable } from '../../lib/juliancode';
+import { fromYearDay, longDate } from '../../lib/jde';
+
+// Sources, all opened on 27 Dec 2026:
+// - What the term means, and the examples 2007001, 2007365 and 6/23/2007 = 07174
+//   and 2007174, and the date-to-code formulas quoted below. Microsoft: "A Julian
+//   date is sometimes used to refer to a date format that is a combination of the
+//   current year and the number of days since the beginning of the year ... Note
+//   that this format is not based on the Julian calendar."
+//   https://support.microsoft.com/en-us/office/insert-julian-dates-functions-0c7fa6aa-daff-402e-9990-93a5b76ba018
+// - Three digits on egg cartons, and that it is the day of packing. 7 CFR 56.37:
+//   "Shell eggs identified with the grademarks shown in 56.36 shall be legibly lot
+//   numbered on either the individual egg, the carton, or the consumer package.
+//   The lot number shall be the consecutive day of the year on which the eggs
+//   were packed (e.g., 132)".
+//   https://www.ecfr.gov/current/title-7/section-56.37
+// - Four digits as YDDD. 32 CFR 273.7 (US Department of Defense turn-in document
+//   numbers): "6-digit DoDAAC + 1-digit last number of year, 3-digit Julian Date
+//   + 4-digit generator-assigned serial number".
+//   https://www.ecfr.gov/current/title-32/section-273.7
+// - Excel DATE rolls extra days into later months: "If day is greater than the
+//   number of days in the month specified, day adds that number of days to the
+//   first day in the month. For example, DATE(2008,1,35) returns the serial
+//   number representing February 4, 2008."
+//   https://support.microsoft.com/en-us/office/date-function-e36c0c8c-4104-49da-ab83-82328b832349
+// - The astronomical Julian date is "a continuous count of days and fractions
+//   since noon Universal Time on January 1, 4713 BC". https://aa.usno.navy.mil/data/JulianDate
+//
+// Left out because no source was opened for them: which brands print which
+// format, day-first layouts such as DDDY, and shelf-life rules of thumb.
+
+// Worked numbers in the copy come from the library, so they can't drift from the converter.
+const day132common = fromYearDay(2026, 132)!;
+const day132leap = fromYearDay(2024, 132)!;
+const eg2026 = longDate(day132common);
+const eg2016 = longDate(fromYearDay(2016, 132)!);
+const eg2036 = longDate(fromYearDay(2036, 132)!);
+const dayMonth = (d: { day: number; month: number }) =>
+  `${d.day} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.month - 1]}`;
+const ms = dateToCodes({ year: 2007, month: 6, day: 23 });
+const common = monthTable(false);
+const leap = monthTable(true);
+const nye = dateToCodes({ year: 2026, month: 12, day: 31 });
+const nyd = dateToCodes({ year: 2027, month: 1, day: 1 });
+
+const faqs = [
+  {
+    q: 'What is a Julian date code?',
+    a: `A date written as the day of the year instead of a month and day, often with one or more year digits in front. Day 001 is 1 January and day 365, or 366 in a leap year, is 31 December. So 132 is the 132nd day of the year, 6132 is that day in a year ending in 6, 26132 is that day in 2026 and 2026132 spells the year out in full. Microsoft notes that the format has nothing to do with the Julian calendar.`,
+  },
+  {
+    q: 'How do I read a 4 digit Julian date code?',
+    a: `The first digit is the last digit of the year and the other three are the day of the year. 6132 is day 132 of a year ending in 6: ${eg2026} if the year is 2026, or ${eg2016} if it is 2016. The code alone cannot say which, so the converter shows the nearest years and how long ago each was. Pick the one that fits the age of the item.`,
+  },
+  {
+    q: 'How do I read a 5 digit Julian date code?',
+    a: `The first two digits are the year and the last three are the day of the year. 26132 is day 132 of 2026, which is ${eg2026}. Microsoft's example is 23 June 2007, which is ${ms.yyddd} with a two-digit year and ${ms.yyyyddd} with four.`,
+  },
+  {
+    q: 'Is a Julian date code an expiration date?',
+    a: 'Not by itself. The code records a day, and what that day marks is up to whoever printed it. On USDA graded eggs it is the day the eggs were packed: the federal rule for graded shell eggs says the lot number is the consecutive day of the year on which the eggs were packed. For any other product, the manufacturer decides what the date means and is the one to ask.',
+  },
+  {
+    q: "What is today's Julian date code?",
+    a: `The converter shows it in the Today row, using the date in your time zone. It goes up by one each day and starts again at 001 on 1 January: 31 December 2026 is ${nye.yyddd} and 1 January 2027 is ${nyd.yyddd}.`,
+  },
+  {
+    q: 'Why does the same code give a different date in a leap year?',
+    a: `A leap year has a 29 February, so every day from 1 March on is one number higher. Day 132 is ${dayMonth(day132common)} in a common year and ${dayMonth(day132leap)} in a leap year. Days 001 to 059 are the same in both. Day 366 exists only in leap years.`,
+  },
+  {
+    q: 'How do I convert a Julian date code in Excel?',
+    a: 'For a five-digit code in A2, =DATE(2000+INT(A2/1000),1,MOD(A2,1000)) gives the date: Excel counts that many days from the start of January and rolls into later months. For a four-digit code, replace 2000 with the decade, such as 2020. To go from a date in A2 to a code, Microsoft gives =TEXT(A2,"yy")&TEXT((A2-DATEVALUE("1/1/"&TEXT(A2,"yy"))+1),"000").',
+  },
+  {
+    q: 'Is this the same as a JD Edwards or an astronomical Julian date?',
+    a: 'No. JD Edwards writes dates as six digits, CYYDDD, with a century digit in front, and the astronomical Julian date is a running count of days since 4713 BC that is about 2.46 million in the 2020s. The converter recognises both and says so instead of misreading them.',
+  },
+  {
+    q: 'Is anything I type sent to a server?',
+    a: 'No. The conversion runs entirely in your browser and the page works offline.',
+  },
+];
+
+const pageUrl = 'https://cloudzeta.solutions/tools/julian-date-code-converter/';
+
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'FAQPage',
+      '@id': `${pageUrl}#faq`,
+      mainEntity: faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#app`,
+      name: 'Cloudzeta Julian Date Code Converter',
+      url: pageUrl,
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'Any modern web browser',
+      description:
+        'Free Julian date code converter. Reads 3, 4, 5 and 7 digit day-of-year codes (DDD, YDDD, YYDDD, YYYYDDD) as calendar dates, shows every year a short code could mean, and turns dates back into codes. No ads, no tracking.',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      featureList: [
+        'Three, four, five and seven digit Julian date codes to calendar dates',
+        'Every year a one or two digit year could mean, most recent first, with the age in days',
+        'Calendar date to DDD, YDDD, YYDDD and YYYYDDD',
+        "Today's Julian date code",
+        'Leap years handled, with day 366 checked against the year',
+        'Recognises JD Edwards CYYDDD and astronomical Julian Day Numbers',
+        'Runs offline. Nothing is sent to a server',
+      ],
+      publisher: { '@type': 'Organization', name: 'Cloudzeta Solutions', url: 'https://cloudzeta.solutions' },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://cloudzeta.solutions/' },
+        { '@type': 'ListItem', position: 2, name: 'Tools', item: 'https://cloudzeta.solutions/tools/' },
+        { '@type': 'ListItem', position: 3, name: 'Julian Date Code Converter', item: pageUrl },
+      ],
+    },
+  ],
+};
+---
+
+<Layout
+  title="Julian Date Code Converter | 4 and 5 Digit Codes to Dates"
+  description="Convert 3, 4, 5 and 7 digit Julian date codes (DDD, YDDD, YYDDD, YYYYDDD) to calendar dates and back, with every possible year shown. Free, no ads."
+>
+  <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
+
+  <Navbar minimal client:load />
+
+  <main>
+    <section class="pt-20 pb-12 md:pt-28 md:pb-16 px-4 sm:px-6 bg-[radial-gradient(78%_120%_at_50%_-8%,#eef5ff_0%,#ffffff_58%)]">
+      <div class="max-w-5xl mx-auto text-center mb-6 md:mb-7">
+        <h1 class="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-tx-primary leading-[1.08]">
+          Julian Date Code Converter
+        </h1>
+      </div>
+
+      <div class="max-w-3xl mx-auto">
+        <JulianDateCodeConverter client:load />
+        <p class="text-base text-tx-secondary text-center text-balance mt-6">
+          The day-of-year codes stamped on cartons, cans and paperwork, turned into calendar dates, and back.
+        </p>
+      </div>
+    </section>
+
+    <!--
+      Page one for this search (27 Dec 2026) is forum threads and vendor docs
+      for Excel, Airtable, Qlik and IBM, plus generic converters built around
+      5 and 7 digits. The explanation lives here in plain HTML.
+    -->
+    <section class="py-16 px-6 border-t border-glass-border">
+      <div class="max-w-3xl mx-auto space-y-10">
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">How a Julian date code works</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            It counts days from the start of the year instead of naming a month. Day 001 is 1 January, day
+            032 is 1 February, and the last day of the year is 365, or 366 in a leap year. Year digits, if
+            there are any, go in front. The four layouts in common use:
+          </p>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class="py-2 pr-4 font-semibold">Digits</th>
+                  <th class="py-2 pr-4 font-semibold">Layout</th>
+                  <th class="py-2 pr-4 font-semibold">Example</th>
+                  <th class="py-2 pr-4 font-semibold">Means</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">3</td>
+                  <td class="py-2 pr-4 font-mono">DDD</td>
+                  <td class="py-2 pr-4 font-mono">132</td>
+                  <td class="py-2 pr-4">Day 132, year not given</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">4</td>
+                  <td class="py-2 pr-4 font-mono">YDDD</td>
+                  <td class="py-2 pr-4 font-mono">6132</td>
+                  <td class="py-2 pr-4">Day 132 of a year ending in 6</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">5</td>
+                  <td class="py-2 pr-4 font-mono">YYDDD</td>
+                  <td class="py-2 pr-4 font-mono">26132</td>
+                  <td class="py-2 pr-4">Day 132 of 2026: {eg2026}</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class="py-2 pr-4">7</td>
+                  <td class="py-2 pr-4 font-mono">YYYYDDD</td>
+                  <td class="py-2 pr-4 font-mono">2026132</td>
+                  <td class="py-2 pr-4">The same day, year in full</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed">
+            Each layout has a written definition somewhere. The US rule for graded shell eggs requires a
+            lot number that is the consecutive day of the year on which the eggs were packed, and gives 132
+            as its example. US Department of Defense turn-in documents use the last digit of the year
+            followed by a three-digit Julian date, which is the four-digit layout. Microsoft's Excel
+            guidance describes the five and seven digit forms, with 2007001 for 1 January 2007, and adds
+            that the format is not based on the Julian calendar.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Why a short code has more than one answer</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            A code with one year digit repeats every ten years. <span class="font-mono text-sm text-tx-primary">6132</span>
+            is {eg2026}, and it is also {eg2016} and {eg2036}. The weekday and even the day of the month
+            differ, because 2016 and 2036 are leap years and 2026 is not. A two-digit year has the same
+            problem a century apart, and a three-digit code names no year at all.
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            A converter that returns one date for a four-digit code is guessing. This one lists the
+            candidates, most recent first, with the number of days since each, so the age of the item can
+            settle it: a carton bought last week was not packed ten years ago.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Julian date calendar: day numbers by month</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            To read a code by hand, find the month whose range holds the day number, then subtract the
+            last number of the month before it. Day 132 in a common year falls in May, and April ends at
+            {common[3].last}, so it is {dayMonth(day132common)}. Leap years, such as 2024 and 2028, run one higher from
+            March on.
+          </p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class="py-2 pr-4 font-semibold">Month</th>
+                  <th class="py-2 pr-4 font-semibold whitespace-nowrap">Common year</th>
+                  <th class="py-2 pr-4 font-semibold whitespace-nowrap">Leap year</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                {
+                  common.map((m, i) => (
+                    <tr class="border-b border-glass-border">
+                      <td class="py-2 pr-4">{m.month}</td>
+                      <td class="py-2 pr-4 font-mono whitespace-nowrap">
+                        {String(m.first).padStart(3, '0')} to {String(m.last).padStart(3, '0')}
+                      </td>
+                      <td class="py-2 pr-4 font-mono whitespace-nowrap">
+                        {String(leap[i].first).padStart(3, '0')} to {String(leap[i].last).padStart(3, '0')}
+                      </td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Packed on, made on or best before?</h2>
+          <p class="text-tx-secondary leading-relaxed">
+            The code gives a day. It does not say what happened on that day. On USDA graded eggs the
+            regulation is explicit: the number is the day the eggs were packed. For other products the
+            meaning is the manufacturer's choice, and nothing in the digits tells a production date from
+            a best-before date. If the answer matters, the manufacturer's customer service line or website
+            is the place to check.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Julian date codes in Excel and Google Sheets</h2>
+          <p class="text-tx-secondary leading-relaxed mb-5">
+            With the code in A2 as a number, or a date in A2 for the last row:
+          </p>
+          <div class="rounded-2xl border border-glass-border bg-white overflow-hidden">
+            <dl class="divide-y divide-gray-50">
+              {
+                [
+                  { label: 'YYDDD to date', code: '=DATE(2000+INT(A2/1000),1,MOD(A2,1000))' },
+                  { label: 'YDDD to date', code: '=DATE(2020+INT(A2/1000),1,MOD(A2,1000))' },
+                  { label: 'YYYYDDD to date', code: '=DATE(INT(A2/1000),1,MOD(A2,1000))' },
+                  { label: 'Date to YYDDD', code: '=TEXT(A2,"yy")&TEXT((A2-DATEVALUE("1/1/"&TEXT(A2,"yy"))+1),"000")' },
+                ].map((row) => (
+                  <div class="px-4 py-2.5 sm:flex sm:gap-4 sm:items-baseline">
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-tx-secondary sm:w-36 shrink-0 mb-1 sm:mb-0">
+                      {row.label}
+                    </dt>
+                    <dd class="font-mono text-[13px] text-tx-primary [overflow-wrap:anywhere]">{row.code}</dd>
+                  </div>
+                ))
+              }
+            </dl>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-5">
+            The first three rely on documented behaviour of DATE: a day larger than the month holds is
+            counted on into the following months, so day 132 of January lands in May. Format the result as
+            a date. In the four-digit formula, 2020 is the decade and has to be chosen by hand, for the
+            reason given above. The last formula is Microsoft's own, and returns
+            <span class="font-mono text-sm text-tx-primary">{ms.yyddd}</span> for 23 June 2007.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Other dates called Julian</h2>
+          <ul class="space-y-2 text-tx-secondary leading-relaxed list-disc pl-5">
+            <li>
+              <span class="font-semibold text-tx-primary">JD Edwards CYYDDD</span>, six digits such as
+              126001, with a century digit in front. The
+              <a href="/tools/jde-julian-date-converter/" class="text-tx-primary hover:text-accent font-medium underline">JDE Julian date converter</a>
+              reads those.
+            </li>
+            <li>
+              <span class="font-semibold text-tx-primary">The astronomical Julian date</span>, which the
+              US Naval Observatory describes as a continuous count of days since noon Universal Time on
+              1 January 4713 BC. It is about 2.46 million in the 2020s and has no year or day-of-year
+              digits in it.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="py-24 px-6 bg-surface border-t border-glass-border">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-12 text-center">Julian date code FAQs</h2>
+        <div class="space-y-3">
+          {
+            faqs.map((faq) => (
+              <details class="group bg-white border border-glass-border rounded-2xl overflow-hidden shadow-sm">
+                <summary class="flex items-center justify-between gap-4 cursor-pointer p-6 font-semibold text-tx-primary list-none hover:text-accent transition-colors">
+                  {faq.q}
+                  <svg class="w-5 h-5 shrink-0 text-tx-secondary transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                </summary>
+                <p class="px-6 pb-6 text-tx-secondary leading-relaxed">{faq.a}</p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <RelatedTools current="/tools/julian-date-code-converter/" />
+
+    <footer class="py-12 px-6 border-t border-glass-border">
+      <p class="max-w-3xl mx-auto text-center text-sm text-tx-secondary leading-relaxed">
+        A free tool from <a href="/" class="text-tx-primary hover:text-accent font-medium">Cloudzeta
+        Solutions</a>. No ads, no tracking, no account. It stays that way.
+        <br class="hidden sm:block" />
+        See all <a href="/tools/" class="text-tx-primary hover:text-accent font-medium">free tools</a>.
+      </p>
+    </footer>
+  </main>
+</Layout>
