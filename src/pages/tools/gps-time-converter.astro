@@ -1,0 +1,495 @@
+---
+/**
+ * ============================================================================
+ *  DO NOT ADD ANALYTICS, ADS, OR THIRD-PARTY SCRIPTS TO THIS PAGE.
+ * ============================================================================
+ *  Same commitment as the other tools: no ads, no trackers, works offline.
+ *  Any external script makes those published claims false.
+ * ============================================================================
+ */
+import Layout from '../../layouts/Layout.astro';
+import { Navbar } from '../../components/Navbar';
+import RelatedTools from '../../components/RelatedTools.astro';
+import { GpsTimeConverter } from '../../components/tools/GpsTimeConverter';
+import {
+  LEAP_TABLE,
+  TABLE_EXPIRES,
+  TAI_MINUS_GPS,
+  GPS_EPOCH_UNIX,
+  SECONDS_PER_WEEK,
+  TAI_1958_TO_1970,
+  fromUtc,
+  fromGpsSeconds,
+  rollovers,
+  weekCandidates,
+  grouped,
+} from '../../lib/gpstime';
+
+// Sources, all opened on 30 Dec 2026. The quotations are in src/lib/gpstime.ts.
+// - Leap second dates and TAI minus UTC: the IERS leap-seconds.list (IANA and IERS
+//   copies, identical), last updated 6 July 2026, "File expires on 28 June 2027".
+// - No leap second at the end of December 2026, and UTC-TAI = -37 s "until further
+//   notice": IERS Bulletin C 72. https://datacenter.iers.org/data/latestVersion/bulletinC.txt
+// - GPS time: continuous, no leap seconds, starts at 0 h UTC on 6 January 1980 when
+//   TAI-UTC was 19 s. GLONASS time "implements leap seconds, like UTC". Galileo
+//   System Time: "The GST start epoch, GST(T0), is defined 13 seconds before
+//   0:00:00 UTC on Sunday, 22 August 1999". BeiDou Time: "a continuous time scale
+//   starting at 0 h UTC on January 1st, 2006". ESA Navipedia, "Time References in
+//   GNSS". https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS
+// - The ten-bit week number, its range of 0 to 1023, and the rollovers of
+//   21 August 1999 and 6 April 2019: US Department of Homeland Security
+//   memorandum. https://www.cisa.gov/sites/default/files/documents/Memorandum_on_GPS_2019.pdf
+// - TAI seconds since 1958 (C++ tai_clock) and the example "2000-01-01 00:00:00
+//   UTC is equivalent to 2000-01-01 00:00:32 TAI": https://eel.is/c++draft/time.clock
+// - CLOCK_TAI "counts seconds since 1970-01-01 00:00 TAI":
+//   https://man7.org/linux/man-pages/man2/clock_gettime.2.html
+// - Unix time: "each and every day shall be accounted for by exactly 86400
+//   seconds". https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap04.html
+//
+// Left out because no source was opened for them: the wider week fields of the
+// newer GPS and Galileo messages, the week numbering of Galileo and BeiDou, the
+// plan to stop adding leap seconds, and library calls in Python, MATLAB or Excel.
+// navcen.uscg.gov and cppreference.com refused automated requests.
+
+// Every number in the copy comes from the library, so it cannot drift from the converter.
+const must = (o: ReturnType<typeof fromUtc>) => {
+  if (!o.ok) throw new Error(`gps-time-converter: example failed (${o.problem})`);
+  return o.reading;
+};
+const latest = LEAP_TABLE[LEAP_TABLE.length - 1];
+const taiUtc = latest.dtai;
+const gpsUtc = taiUtc - TAI_MINUS_GPS;
+const leapCount = LEAP_TABLE.length - 1;
+const sinceGps = LEAP_TABLE.filter((e) => e.unix > GPS_EPOCH_UNIX).length;
+
+const eg = must(fromUtc('2026-12-30T00:00:00Z'));
+const egGps = eg.gps!;
+const gw = must(fromGpsSeconds('1126259462'));
+const beforeLeap = must(fromUtc('2016-12-31T23:59:59Z'));
+const leap = must(fromUtc('2016-12-31T23:59:60Z'));
+const afterLeap = must(fromUtc('2017-01-01T00:00:00Z'));
+const roll = rollovers(3);
+const egCandidates = weekCandidates(egGps.week10, { sec: egGps.sow, frac: '' }, eg.unix);
+const galileo = must(fromUtc('1999-08-21T23:59:47Z'));
+const beidou = must(fromUtc('2006-01-01T00:00:00Z'));
+const cppExample = must(fromUtc('2000-01-01T00:00:00Z'));
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "2017-01-01" to "1 January 2017". */
+const longDay = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+};
+/** The day a leap second was inserted: the day before the new offset starts. */
+const dayBefore = (unix: number) => longDay(new Date((unix - 86_400) * 1000).toISOString());
+const clock = (iso: string) => iso.slice(11, 19);
+const expires = longDay(TABLE_EXPIRES);
+
+const faqs = [
+  {
+    q: 'What is GPS time?',
+    a: `The time scale the GPS satellites keep. It was set equal to UTC at midnight at the start of 6 January 1980 and has run without leap seconds ever since, so it has drifted ahead of UTC by one second for every leap second added: ${gpsUtc} seconds today. It is written either as a count of seconds since that start, or as a week number and the seconds into that week.`,
+  },
+  {
+    q: 'What is the difference between GPS time and UTC?',
+    a: `GPS time is ${gpsUtc} seconds ahead of UTC, and has been since ${longDay(latest.date)}. The IERS, which decides leap seconds, has published no change up to ${expires}. For an earlier date the difference was smaller: it was 0 in January 1980 and has grown by one second at each of the ${sinceGps} leap seconds since. The converter applies the offset that was in force at the moment you enter.`,
+  },
+  {
+    q: 'How do I convert GPS time to UTC?',
+    a: `Subtract the leap seconds added since 1980: UTC = GPS time - ${gpsUtc} seconds for any moment from ${longDay(latest.date)} on. If the value is a count of GPS seconds, add ${grouped(GPS_EPOCH_UNIX)} and subtract ${gpsUtc} to get Unix time. Earlier dates need the smaller offset of their day, which the leap second table on this page gives.`,
+  },
+  {
+    q: 'How do I convert a GPS week number and seconds of week to a date?',
+    a: `Multiply the week by ${grouped(SECONDS_PER_WEEK)}, add the seconds of week, and count that many seconds from 6 January 1980. Then subtract the GPS to UTC offset. Week ${egGps.week}, second ${grouped(egGps.sow)} is ${grouped(egGps.seconds)} GPS seconds, which is ${eg.utcIso.replace('T', ' ').replace('Z', ' UTC')}. Weeks start on Sunday, so dividing the seconds of week by 86,400 gives the day: 0 for Sunday to 6 for Saturday.`,
+  },
+  {
+    q: 'What is the GPS week number rollover?',
+    a: `The original GPS navigation message has ten bits for the week number, enough for 0 to 1023. After week 1023 it returns to 0. That happened on ${longDay(roll[0].reading.utcIso)} and ${longDay(roll[1].reading.utcIso)}, and the next is on ${longDay(roll[2].reading.utcIso)}. A receiver has to know which 1024-week cycle it is in. Given a week number below 1024, the converter shows the date in every cycle so far.`,
+  },
+  {
+    q: 'How do I convert TAI to UTC?',
+    a: `Subtract ${taiUtc} seconds for any moment from ${longDay(latest.date)} on. TAI has no leap seconds, so the gap to UTC grows by one at each of them: it was 10 seconds at the start of 1972 and is ${taiUtc} now. For TAI given as a count of seconds, check the starting point first. Linux CLOCK_TAI counts from 1970 and the C++ tai_clock from 1958, a difference of ${grouped(TAI_1958_TO_1970)} seconds.`,
+  },
+  {
+    q: 'What is the difference between TAI and GPS time?',
+    a: `A constant ${TAI_MINUS_GPS} seconds: TAI = GPS time + ${TAI_MINUS_GPS} s. When GPS time started in 1980, UTC was ${TAI_MINUS_GPS} seconds behind TAI, and neither TAI nor GPS time has had a leap second since, so the gap has not moved.`,
+  },
+  {
+    q: 'How many leap seconds have there been?',
+    a: `${leapCount} since the present system began in 1972, all of them added, none removed. The first was on ${dayBefore(LEAP_TABLE[1].unix)} and the most recent on ${dayBefore(latest.unix)}. ${sinceGps} of them came after GPS time started, which is why GPS time is ${gpsUtc} seconds ahead of UTC. The IERS confirmed in July 2026 that none would be added at the end of December 2026.`,
+  },
+  {
+    q: 'What happens to Unix time during a leap second?',
+    a: `Unix time has no number for it. POSIX defines every day as exactly 86,400 seconds, so the leap second ${leap.utcIso.replace('T', ' ').replace('Z', ' UTC')} falls between Unix ${beforeLeap.unix} and ${afterLeap.unix} with no value of its own. GPS time and TAI count it like any other second: GPS ${beforeLeap.gps!.seconds}, ${leap.gps!.seconds}, ${afterLeap.gps!.seconds}.`,
+  },
+  {
+    q: 'Is anything I type sent to a server?',
+    a: 'No. The conversion runs entirely in your browser and the page works offline.',
+  },
+];
+
+const pageUrl = 'https://cloudzeta.solutions/tools/gps-time-converter/';
+
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'FAQPage',
+      '@id': `${pageUrl}#faq`,
+      mainEntity: faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#app`,
+      name: 'Cloudzeta GPS Time Converter',
+      url: pageUrl,
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'Any modern web browser',
+      description:
+        'Free GPS time converter. Converts GPS week and seconds of week, GPS seconds, TAI and Unix time to UTC and back, with leap seconds applied for the date and the 1024-week rollover shown. No ads, no tracking.',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      featureList: [
+        'GPS week number and seconds of week to UTC and back',
+        'GPS seconds since 6 January 1980 to UTC and back',
+        'TAI date and time, and TAI seconds from 1970 or 1958, to UTC and back',
+        'The leap second offset of the date entered, not only the current one',
+        'Leap seconds shown as 23:59:60',
+        'Every date a ten-bit week number below 1024 could mean',
+        'Fractions of a second carried through unchanged',
+        'Runs offline. Nothing is sent to a server',
+      ],
+      publisher: { '@type': 'Organization', name: 'Cloudzeta Solutions', url: 'https://cloudzeta.solutions' },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://cloudzeta.solutions/' },
+        { '@type': 'ListItem', position: 2, name: 'Tools', item: 'https://cloudzeta.solutions/tools/' },
+        { '@type': 'ListItem', position: 3, name: 'GPS Time Converter', item: pageUrl },
+      ],
+    },
+  ],
+};
+
+const th = 'py-2 pr-4 font-semibold';
+const td = 'py-2 pr-4';
+const mono = 'py-2 pr-4 font-mono whitespace-nowrap';
+---
+
+<Layout
+  title="GPS Time Converter | GPS Week, GPS Seconds and TAI to UTC"
+  description="Convert GPS week and seconds, GPS seconds, TAI and Unix time to UTC and back, with leap seconds and the 1024-week rollover handled. Free, no ads."
+>
+  <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
+
+  <Navbar minimal client:load />
+
+  <main>
+    <section class="pt-20 pb-12 md:pt-28 md:pb-16 px-4 sm:px-6 bg-[radial-gradient(78%_120%_at_50%_-8%,#eef5ff_0%,#ffffff_58%)]">
+      <div class="max-w-5xl mx-auto text-center mb-6 md:mb-7">
+        <h1 class="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-tx-primary leading-[1.08]">
+          GPS Time Converter
+        </h1>
+      </div>
+
+      <div class="max-w-3xl mx-auto">
+        <GpsTimeConverter client:load />
+        <p class="text-base text-tx-secondary text-center text-balance mt-6">
+          GPS week and seconds, GPS seconds, TAI and Unix time to UTC and back, with the leap seconds of the date applied.
+        </p>
+      </div>
+    </section>
+
+    <!--
+      Page one for "gps time converter" (30 Dec 2026) is one established
+      converter, two small academic ones and code libraries; for "tai to utc
+      converter" it is code libraries only. The explanation and the leap second
+      table live here in plain HTML.
+    -->
+    <section class="py-16 px-6 border-t border-glass-border">
+      <div class="max-w-3xl mx-auto space-y-10">
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">GPS time, TAI and UTC</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Three clocks that tick together and differ by a whole number of seconds. TAI, International
+            Atomic Time, runs without interruption. UTC is TAI with leap seconds taken out, so it falls one
+            more second behind TAI each time a leap second is added. GPS time was set equal to UTC at
+            midnight at the start of 6 January 1980 and has had no leap seconds since.
+          </p>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class={th}>Scale</th>
+                  <th class={th}>Leap seconds</th>
+                  <th class={th}>Against UTC now</th>
+                  <th class={th}>{longDay(eg.utcIso)}, 00:00:00 UTC</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                <tr class="border-b border-glass-border">
+                  <td class={td}>UTC</td>
+                  <td class={td}>Yes</td>
+                  <td class={td}></td>
+                  <td class={mono}>{clock(eg.utcIso)}</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class={td}>GPS time</td>
+                  <td class={td}>No</td>
+                  <td class={td}>{gpsUtc} s ahead</td>
+                  <td class={mono}>{clock(egGps.iso)}</td>
+                </tr>
+                <tr class="border-b border-glass-border">
+                  <td class={td}>TAI</td>
+                  <td class={td}>No</td>
+                  <td class={td}>{taiUtc} s ahead</td>
+                  <td class={mono}>{clock(eg.taiIso)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed">
+            The gap between TAI and GPS time is fixed at {TAI_MINUS_GPS} seconds, because UTC was {TAI_MINUS_GPS}
+            seconds behind TAI on the day GPS time started. The gaps to UTC are not fixed. They were smaller in
+            the past, and a conversion has to use the offset of the date in question, not today's.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">GPS week number and seconds of week</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            GPS time is usually given as two numbers: weeks since 6 January 1980, and seconds into the
+            current week. Weeks start at midnight between Saturday and Sunday on the GPS clock, and a week has
+            {grouped(SECONDS_PER_WEEK)} seconds. The single running count, GPS seconds, is the two combined:
+          </p>
+          <p class="font-mono text-sm text-tx-primary bg-surface rounded-xl px-4 py-3 mb-3 [overflow-wrap:anywhere]">
+            GPS seconds = week x {SECONDS_PER_WEEK} + seconds of week
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            Week {egGps.week}, second {grouped(egGps.sow)} is {grouped(egGps.seconds)} GPS seconds: {egGps.dowName},
+            {longDay(egGps.iso)} at {clock(egGps.iso)} on the GPS clock, which is {clock(eg.utcIso)} UTC. A count
+            such as <span class="font-mono text-sm text-tx-primary">{gw.gps!.seconds}</span> works the other way:
+            dividing by {SECONDS_PER_WEEK} gives week {gw.gps!.week} with {grouped(gw.gps!.sow)} seconds left over,
+            and the moment is {gw.utcIso.replace('T', ' ').replace('Z', ' UTC')}.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">The 1024-week rollover</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            The original GPS navigation message carries the week number in ten bits, which hold 0 to 1023.
+            After week 1023 the broadcast number returns to 0, roughly every 19.6 years. A week number below
+            1024 is therefore ambiguous without knowing the cycle it belongs to.
+          </p>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class={th}>Full week</th>
+                  <th class={th}>Broadcast as</th>
+                  <th class={th}>Starts, GPS time</th>
+                  <th class={th}>Starts, UTC</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                <tr class="border-b border-glass-border">
+                  <td class={mono}>0</td>
+                  <td class={mono}>0</td>
+                  <td class={mono}>1980-01-06 00:00:00</td>
+                  <td class={mono}>1980-01-06 00:00:00</td>
+                </tr>
+                {
+                  roll.map((x) => (
+                    <tr class="border-b border-glass-border">
+                      <td class={mono}>{x.week}</td>
+                      <td class={mono}>0</td>
+                      <td class={mono}>{x.reading.gps!.iso.replace('T', ' ')}</td>
+                      <td class={mono}>
+                        {x.reading.utcIso.replace('T', ' ').replace('Z', '')}
+                        {x.reading.assumed ? ' *' : ''}
+                      </td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-sm text-tx-secondary leading-relaxed mb-3">
+            * Assumes no leap second is added before then.
+          </p>
+          <p class="text-tx-secondary leading-relaxed">
+            The same broadcast week comes round once in every cycle: week {egGps.week10} began on
+            {egCandidates.slice().reverse().map((c, i, all) => (
+              <Fragment>
+                {i > 0 && (i === all.length - 1 ? ' and ' : ', ')}
+                {longDay(must(fromGpsSeconds(String(c.week * SECONDS_PER_WEEK))).gps!.iso)}
+              </Fragment>
+            ))}
+            on the GPS clock. Enter a week below 1024 in the converter and it lists each reading, most recent
+            first.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Leap second table: TAI - UTC and GPS - UTC</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            Each row is the date a new offset took effect, at 00:00:00 UTC. The leap second itself was the
+            last second of the day before, written 23:59:60. There have been {leapCount} since 1972, and {sinceGps}
+            since GPS time began. The table is the one the IERS publishes, which states that no leap second
+            will be added before {expires}.
+          </p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class={th}>From (UTC)</th>
+                  <th class={th}>TAI - UTC</th>
+                  <th class={th}>GPS - UTC</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                {
+                  LEAP_TABLE.map((e) => (
+                    <tr class="border-b border-glass-border">
+                      <td class={mono}>{e.date}</td>
+                      <td class={mono}>{e.dtai} s</td>
+                      <td class={mono}>{e.dtai >= TAI_MINUS_GPS ? `${e.dtai - TAI_MINUS_GPS} s` : ''}</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-3">
+            GPS time began on 6 January 1980, during the row that starts 1980-01-01, so the GPS column is
+            empty before it. The present system of leap seconds began on 1 January 1972, which is where the
+            table and this page start.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">What happens at a leap second</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            UTC gets a 61st second in its last minute of the day. GPS time and TAI just keep counting, so
+            their lead over UTC grows by one. The most recent one, at the end of {longDay(leap.utcIso)}:
+          </p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead>
+                <tr class="border-b border-glass-border text-tx-primary">
+                  <th class={th}>UTC</th>
+                  <th class={th}>GPS seconds</th>
+                  <th class={th}>TAI</th>
+                  <th class={th}>Unix time</th>
+                  <th class={th}>GPS - UTC</th>
+                </tr>
+              </thead>
+              <tbody class="text-tx-secondary">
+                {
+                  [beforeLeap, leap, afterLeap].map((x) => (
+                    <tr class="border-b border-glass-border">
+                      <td class={mono}>{x.utcIso.replace('T', ' ').replace('Z', '')}</td>
+                      <td class={mono}>{x.gps!.seconds}</td>
+                      <td class={mono}>{clock(x.taiIso)}</td>
+                      <td class={mono}>{x.leapSecond ? 'none' : x.unix}</td>
+                      <td class={mono}>{x.gps!.minusUtc} s</td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="text-tx-secondary leading-relaxed mt-3">
+            Unix time has no number for the leap second, because POSIX gives every day exactly 86,400
+            seconds. A difference between two Unix timestamps that straddle a leap second is one second
+            short of the time that really passed. A difference between two GPS or TAI values is exact.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">TAI seconds: counted from 1958 or from 1970</h2>
+          <p class="text-tx-secondary leading-relaxed mb-3">
+            TAI written as a date and time needs no explanation: subtract {taiUtc} seconds to get UTC for any
+            moment from {longDay(latest.date)} on. TAI written as a count of seconds needs to say where it
+            counts from, and two starting points are in use:
+          </p>
+          <ul class="space-y-2 text-tx-secondary leading-relaxed list-disc pl-5 mb-3">
+            <li>
+              <span class="font-semibold text-tx-primary">From 1970-01-01 00:00:00 TAI.</span> The Linux clock
+              CLOCK_TAI counts this way. The value is Unix time plus TAI - UTC:
+              <span class="font-mono text-sm text-tx-primary">{eg.unix}</span> +
+              {taiUtc} = <span class="font-mono text-sm text-tx-primary">{eg.tai1970}</span>.
+            </li>
+            <li>
+              <span class="font-semibold text-tx-primary">From 1958-01-01 00:00:00 TAI.</span> The C++
+              <span class="font-mono text-sm text-tx-primary">tai_clock</span> counts this way. The value is
+              {grouped(TAI_1958_TO_1970)} larger, the length of the twelve years between the two:
+              <span class="font-mono text-sm text-tx-primary">{eg.tai1958}</span> for the same moment.
+            </li>
+          </ul>
+          <p class="text-tx-secondary leading-relaxed">
+            The C++ standard gives a check value: 2000-01-01 00:00:00 UTC is 2000-01-01 {clock(cppExample.taiIso)}
+            TAI, a gap of {cppExample.taiMinusUtc} seconds at that date.
+          </p>
+        </div>
+
+        <div>
+          <h2 class="text-2xl font-semibold text-tx-primary mb-3">Other satellite navigation time scales</h2>
+          <ul class="space-y-2 text-tx-secondary leading-relaxed list-disc pl-5">
+            <li>
+              <span class="font-semibold text-tx-primary">Galileo System Time</span> starts 13 seconds before
+              midnight UTC on 22 August 1999. That is {galileo.gps!.iso.replace('T', ' ')} on the GPS clock, the
+              start of GPS week {galileo.gps!.week} and the moment of the first GPS week rollover.
+            </li>
+            <li>
+              <span class="font-semibold text-tx-primary">BeiDou Time</span> starts at 00:00:00 UTC on
+              1 January 2006 and is continuous. GPS time read {clock(beidou.gps!.iso)} at that moment, so BeiDou
+              Time is {beidou.gps!.minusUtc} seconds behind GPS time and {beidou.taiMinusUtc} behind TAI.
+            </li>
+            <li>
+              <span class="font-semibold text-tx-primary">GLONASS time</span> follows UTC, leap seconds
+              included, with a three hour offset.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="py-24 px-6 bg-surface border-t border-glass-border">
+      <div class="max-w-3xl mx-auto">
+        <h2 class="text-3xl md:text-4xl font-semibold text-tx-primary mb-12 text-center">GPS time FAQs</h2>
+        <div class="space-y-3">
+          {
+            faqs.map((faq) => (
+              <details class="group bg-white border border-glass-border rounded-2xl overflow-hidden shadow-sm">
+                <summary class="flex items-center justify-between gap-4 cursor-pointer p-6 font-semibold text-tx-primary list-none hover:text-accent transition-colors">
+                  {faq.q}
+                  <svg class="w-5 h-5 shrink-0 text-tx-secondary transition-transform group-open:rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                </summary>
+                <p class="px-6 pb-6 text-tx-secondary leading-relaxed">{faq.a}</p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <RelatedTools current="/tools/gps-time-converter/" />
+
+    <footer class="py-12 px-6 border-t border-glass-border">
+      <p class="max-w-3xl mx-auto text-center text-sm text-tx-secondary leading-relaxed">
+        A free tool from <a href="/" class="text-tx-primary hover:text-accent font-medium">Cloudzeta
+        Solutions</a>. No ads, no tracking, no account. It stays that way.
+        <br class="hidden sm:block" />
+        See all <a href="/tools/" class="text-tx-primary hover:text-accent font-medium">free tools</a>.
+      </p>
+    </footer>
+  </main>
+</Layout>

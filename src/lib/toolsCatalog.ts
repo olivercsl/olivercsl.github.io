@@ -163,6 +163,12 @@ export const categories: { name: string; tools: ToolEntry[] }[] = [
         tags: ['Active Directory', 'FILETIME', 'LDAP'],
       },
       {
+        href: '/tools/gps-time-converter/',
+        name: 'GPS Time Converter',
+        desc: 'GPS week and seconds, GPS seconds, TAI and Unix time to UTC and back, with the leap seconds of the date applied and the 1024-week rollover shown.',
+        tags: ['GPS time', 'TAI', 'Leap seconds'],
+      },
+      {
         href: '/tools/epoch-converter/',
         name: 'Epoch Converter',
         desc: 'Unix timestamps to dates and back, with seconds, milliseconds, microseconds or nanoseconds detected automatically.',
@@ -238,7 +244,10 @@ const RELATED: Record<string, string[]> = {
   '/tools/kubernetes-qos-calculator/': ['/tools/kubernetes-resource-units-converter/', '/tools/eks-max-pods-calculator/', '/tools/littles-law-calculator/'],
   // Pods on EKS take VPC addresses, and prefix delegation takes them in /28 blocks.
   '/tools/eks-max-pods-calculator/': ['/tools/subnet-calculator/', '/tools/kubernetes-qos-calculator/', '/tools/kubernetes-resource-units-converter/'],
-  '/tools/time-zone-converter/': ['/tools/epoch-converter/', '/tools/iso-8601-duration-converter/', '/tools/excel-serial-date-converter/'],
+  // GPS time and TAI are read against UTC, the scale every zone here is an offset from.
+  '/tools/time-zone-converter/': ['/tools/epoch-converter/', '/tools/iso-8601-duration-converter/', '/tools/gps-time-converter/'],
+  // Unix time is one of the scales the GPS converter reads and writes.
+  '/tools/gps-time-converter/': ['/tools/epoch-converter/', '/tools/time-zone-converter/', '/tools/ldap-timestamp-converter/'],
   '/tools/excel-serial-date-converter/': ['/tools/epoch-converter/', '/tools/jde-julian-date-converter/', '/tools/julian-date-code-converter/'],
   // JD Edwards dates usually reach people in an Excel export.
   '/tools/jde-julian-date-converter/': ['/tools/excel-serial-date-converter/', '/tools/julian-date-code-converter/', '/tools/epoch-converter/'],
@@ -247,7 +256,7 @@ const RELATED: Record<string, string[]> = {
   // The LDAP tool decodes Active Directory durations such as maxPwdAge.
   '/tools/iso-8601-duration-converter/': ['/tools/epoch-converter/', '/tools/excel-serial-date-converter/', '/tools/ldap-timestamp-converter/'],
   '/tools/chrome-webkit-timestamp-converter/': ['/tools/epoch-converter/', '/tools/ldap-timestamp-converter/', '/tools/jde-julian-date-converter/'],
-  '/tools/ldap-timestamp-converter/': ['/tools/epoch-converter/', '/tools/chrome-webkit-timestamp-converter/', '/tools/excel-serial-date-converter/'],
+  '/tools/ldap-timestamp-converter/': ['/tools/epoch-converter/', '/tools/chrome-webkit-timestamp-converter/', '/tools/gps-time-converter/'],
   '/tools/epoch-converter/': ['/tools/time-zone-converter/', '/tools/excel-serial-date-converter/', '/tools/chrome-webkit-timestamp-converter/'],
   // UUID v7 and v1 embed a timestamp, so the epoch converter is a real next step.
   '/tools/uuid-generator/': ['/tools/password-generator/', '/tools/epoch-converter/', '/tools/qr-code-generator/'],
